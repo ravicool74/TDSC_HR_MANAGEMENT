@@ -1,0 +1,19 @@
+# Free plan, for trying the app on a phone. Its disk is wiped on every restart
+# or 15-minute sleep, so real staff need the paid setup in punch-app/README.md.
+services:
+  - type: web
+    name: tdsc-punch-app
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: punch-app
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: ADMIN_MOBILE
+        sync: false
+      - key: ADMIN_PIN
+        sync: false

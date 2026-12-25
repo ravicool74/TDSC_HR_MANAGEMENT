@@ -1,0 +1,19 @@
+{
+  "name": "tdsc-punch-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TDSC punch-in with face match and office location check",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "4.22.0",
+    "@vladmandic/face-api": "1.7.15",
+    "jpeg-js": "0.4.4"
+  }
+}
