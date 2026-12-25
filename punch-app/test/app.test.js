@@ -9,6 +9,7 @@ const realFace = require('../lib/face');
 const HERE = { lat: 25.6, lng: 85.1, accuracy: 10 };
 const FAR = { lat: 25.601, lng: 85.1, accuracy: 10 };
 const PHOTOS = ['a', 'a', 'a'];
+const HOUR = 3600e3;
 
 // Stands in for the camera check only: a "photo" is a letter, and equal letters are the same person.
 const fakeFace = {
@@ -25,7 +26,8 @@ const fakeFace = {
 async function setup(t) {
   const db = openDatabase(':memory:');
   await ensureAdmin(db, { mobile: '9000000000', pin: '111111' });
-  const time = { now: Date.parse('2026-12-25T04:00:00Z') };
+  // 09:05 on a Friday in India, five minutes into the default shift.
+  const time = { now: Date.parse('2026-12-25T03:35:00Z') };
   const server = createApp({ db, face: fakeFace, lookupAddress: async () => 'Test Road', now: () => time.now });
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
@@ -33,58 +35,83 @@ async function setup(t) {
 
   const client = () => {
     let cookie = '';
-    return async (method, path, body) => {
+    return async (method, path, body, type = 'application/json') => {
       const res = await fetch(base + path, {
-        method, headers: { cookie, ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body),
+        method, headers: { cookie, ...(body && { 'content-type': type }) }, body: body && (Buffer.isBuffer(body) ? body : JSON.stringify(body)),
       });
       const set = res.headers.get('set-cookie');
       if (set) cookie = set.split(';')[0];
-      return { status: res.status, ...(await res.json()) };
+      return { status: res.status, ...(await res.json().catch(() => ({}))) };
     };
   };
-  const admin = client();
-  await admin('POST', '/api/login', { mobile: '9000000000', pin: '111111' });
-  await admin('POST', '/api/admin/offices', { name: 'Main', address: 'Road 1', lat: 25.6, lng: 85.1, radius: 50 });
-  await admin('POST', '/api/admin/staff', { name: 'Asha', mobile: '9000000001', pin: '222222', officeId: 1 });
-  const id = (await admin('GET', '/api/admin/setup')).staff[0].id;
-  await admin('POST', `/api/admin/staff/${id}/face`, { consent: true, photos: PHOTOS });
-  const staff = client();
-  await staff('POST', '/api/login', { mobile: '9000000001', pin: '222222' });
-  const punch = async (over = {}) => {
-    const s = await staff('POST', '/api/punch/start', HERE);
-    if (s.error) return s;
-    return staff('POST', '/api/punch/finish', { challengeId: s.challengeId, front: 'a', turned: ['turned'], ...HERE, ...over });
+  const signIn = async (mobile, pin) => {
+    const c = client();
+    assert.equal((await c('POST', '/api/login', { mobile, pin })).status, 200);
+    return c;
   };
-  return { admin, staff, client, punch, time, id };
+  const admin = await signIn('9000000000', '111111');
+  const addStaff = async (over) => (await admin('POST', '/api/db/staff', { code: 'T1', active: true, monthlySalary: 20000, branch: '', access: 'staff', ...over })).id;
+  await admin('PUT', '/api/db/offices/main', { branch: '', name: 'Main', address: 'Road 1', lat: 25.6, lng: 85.1, radius: 50 });
+  const id = await addStaff({ name: 'Asha', phone: '+91 90000 00001', pin: '222222' });
+  const other = await addStaff({ name: 'Ravi', phone: '9000000002', pin: '333333', code: 'T2' });
+  await admin('POST', `/api/faces/${id}`, { consent: true, photos: PHOTOS });
+  const staff = await signIn('9000000001', '222222');
+  const punch = async (over = {}, as = staff) => {
+    const s = await as('POST', '/api/punch/start', { ...HERE, ...over.start });
+    if (s.error) return s;
+    return as('POST', '/api/punch/finish', { challengeId: s.challengeId, front: 'a', turned: ['turned'], ...HERE, ...over });
+  };
+  const markOf = async (date, who = id) => (await admin('GET', '/api/db/attendance')).docs.find((d) => d.id === date)?.data.marks[who];
+  return { admin, staff, client, signIn, addStaff, punch, time, id, other, markOf };
 }
 
-test('a good punch stores place, latitude, longitude, distance and match', async (t) => {
-  const { punch, time, staff } = await setup(t);
+test('a punch reaches the attendance register with place, distance and match', async (t) => {
+  const { punch, time, markOf } = await setup(t);
   const { punch: p } = await punch();
-  assert.deepEqual(
-    [p.kind, p.place, p.address, p.lat, p.lng, p.distance, p.matchPercent],
-    ['in', 'Main', 'Road 1', 25.6, 85.1, 0, 95],
-  );
+  assert.deepEqual([p.kind, p.place, p.address, p.lat, p.lng, p.distance, p.matchPercent], ['in', 'Main', 'Road 1', 25.6, 85.1, 0, 95]);
+  const mark = await markOf('2026-12-25');
+  assert.deepEqual([mark.s, mark.in, mark.src, mark.inAt.place, mark.inAt.match], ['P', '09:05', 'face', 'Main', 95]);
   assert.equal((await punch()).error, 'just_punched');
-  time.now += 8 * 3600e3;
-  assert.equal((await punch()).punch.kind, 'out');
-  assert.equal((await staff('GET', '/api/me')).today.length, 2);
+  time.now += 9 * HOUR;
+  assert.equal((await punch()).kind, 'out');
+  assert.equal((await markOf('2026-12-25')).out, '18:05');
+  time.now += HOUR;
+  assert.equal((await punch()).error, 'day_complete');
+});
+
+test('punching in after the grace time counts as late', async (t) => {
+  const { punch, time, markOf } = await setup(t);
+  time.now += 10 * 60e3;
+  assert.equal((await punch()).late, true);
+  assert.equal((await markOf('2026-12-25')).s, 'LT');
 });
 
 test('a forgotten punch-out does not turn the next morning into an out', async (t) => {
   const { punch, time } = await setup(t);
   await punch();
-  time.now += 24 * 3600e3;
-  assert.equal((await punch()).punch.kind, 'in');
+  time.now += 24 * HOUR;
+  assert.equal((await punch()).kind, 'in');
+});
+
+test('a night shift is punched out on the day it started', async (t) => {
+  const { admin, punch, time, markOf } = await setup(t);
+  await admin('PUT', '/api/db/shifts/night', { name: 'Night', start: '22:00', end: '06:00', break: 30, grace: '' });
+  time.now = Date.parse('2026-12-25T16:25:00Z'); // 21:55
+  assert.equal((await punch()).kind, 'in');
+  time.now += 8 * HOUR; // 05:55 the next day
+  const out = await punch();
+  assert.deepEqual([out.kind, out.date], ['out', '2026-12-25']);
+  assert.deepEqual([(await markOf('2026-12-25')).s, (await markOf('2026-12-25')).out], ['P', '05:55']);
 });
 
 test('outside the radius is refused at both steps and logged without the office name', async (t) => {
-  const { staff, punch, admin } = await setup(t);
-  assert.equal((await staff('POST', '/api/punch/start', FAR)).error, 'too_far');
+  const { punch, admin, markOf } = await setup(t);
+  assert.equal((await punch({ start: FAR })).error, 'too_far');
   assert.equal((await punch(FAR)).error, 'too_far');
-  const { punches } = await admin('GET', '/api/admin/punches?date=2026-12-25');
+  const { punches } = await admin('GET', '/api/punches?date=2026-12-25');
   assert.equal(punches.length, 2);
   assert.ok(punches.every((p) => !p.ok && p.place === null && p.lat === FAR.lat));
+  assert.equal(await markOf('2026-12-25'), undefined);
 });
 
 test('wrong face, missing head turn and reused challenges are refused', async (t) => {
@@ -106,11 +133,98 @@ test('two finishes at once make one punch', async (t) => {
   assert.equal(results.filter((r) => r.punch).length, 1);
 });
 
-test('staff cannot use admin pages and strangers cannot use anything', async (t) => {
-  const { staff, client } = await setup(t);
-  assert.equal((await staff('GET', '/api/admin/setup')).status, 403);
-  assert.equal((await staff('POST', '/api/admin/settings', { matchPercent: 60, maxAccuracy: 1000, headTurn: false })).status, 403);
-  assert.equal((await client()('GET', '/api/me')).status, 401);
+test('a branch without a location cannot punch, and staff cannot punch for someone else', async (t) => {
+  const { admin, addStaff, signIn, staff, punch, markOf, other } = await setup(t);
+  const id = await addStaff({ name: 'Mina', phone: '9000000003', pin: '444444', code: 'T3', branch: 'Gaya' });
+  await admin('POST', `/api/faces/${id}`, { consent: true, photos: ['m', 'm', 'm'] });
+  assert.equal((await punch({}, await signIn('9000000003', '444444'))).error, 'no_office');
+  const s = await staff('POST', '/api/punch/start', { ...HERE, staffId: other });
+  await staff('POST', '/api/punch/finish', { staffId: other, challengeId: s.challengeId, front: 'a', turned: ['turned'], ...HERE });
+  assert.equal(await markOf('2026-12-25', other), undefined);
+});
+
+test('the shared check-in screen checks the PIN and punches for the chosen person', async (t) => {
+  const { admin, punch, staff, id } = await setup(t);
+  assert.equal((await admin('POST', '/api/kiosk/pin', { staffId: id, pin: '999999' })).error, 'wrong_pin');
+  assert.equal((await admin('POST', '/api/kiosk/pin', { staffId: id, pin: '222222' })).status, 200);
+  assert.equal((await staff('POST', '/api/kiosk/pin', { staffId: id, pin: '222222' })).status, 403);
+  assert.equal((await punch({ staffId: id, start: { staffId: id } }, admin)).kind, 'in');
+});
+
+test('an edit from an old screen keeps a face punch, but clearing a time works', async (t) => {
+  const { admin, punch, id, markOf } = await setup(t);
+  await punch();
+  await admin('PATCH', '/api/db/attendance/2026-12-25', { marks: { [id]: { s: 'H' } } });
+  assert.deepEqual([(await markOf('2026-12-25')).s, (await markOf('2026-12-25')).in], ['H', '09:05']);
+  await admin('PATCH', '/api/db/attendance/2026-12-25', { marks: { [id]: { s: 'P', in: null } } });
+  assert.equal((await markOf('2026-12-25')).in, null);
+  await admin('PATCH', '/api/db/attendance/2026-12-25', { marks: { [id]: null } });
+  assert.equal(await markOf('2026-12-25'), undefined);
+});
+
+test('staff see only their own records', async (t) => {
+  const { admin, staff, id, other } = await setup(t);
+  await admin('PUT', '/api/db/attendance/2026-12-24', { date: '2026-12-24', month: '2026-12', marks: { [id]: { s: 'P' }, [other]: { s: 'A' } } });
+  for (const who of [id, other]) {
+    await admin('PUT', `/api/db/payroll/${who}_2026-11`, { staffId: who, month: '2026-11', net: 1 });
+    await admin('POST', '/api/db/staffNotes', { staffId: who, text: 'private' });
+    await admin('POST', '/api/db/leaveRequests', { employeeId: who, type: 'CL', from: '2026-12-28', to: '2026-12-28', status: 'pending' });
+  }
+  const read = async (col) => (await staff('GET', `/api/db/${col}`)).docs;
+  assert.deepEqual((await read('staff')).map((d) => d.id), [id]);
+  assert.deepEqual((await read('attendance'))[0].data.marks, { [id]: { s: 'P' } });
+  assert.deepEqual((await read('payroll')).map((d) => d.data.staffId), [id]);
+  assert.deepEqual((await read('leaveRequests')).map((d) => d.data.employeeId), [id]);
+  assert.deepEqual(await read('staffNotes'), []);
+  assert.deepEqual(await read('payExtras'), []);
+});
+
+test('staff can only add their own pending leave', async (t) => {
+  const { staff, admin, id, other } = await setup(t);
+  await staff('POST', '/api/db/leaveRequests', { employeeId: other, status: 'approved', type: 'CL', from: '2026-12-26', to: '2026-12-28', days: 99 });
+  const [{ data }] = (await admin('GET', '/api/db/leaveRequests')).docs;
+  // 27 December 2026 is a Sunday, so only two of the three days count.
+  assert.deepEqual([data.employeeId, data.status, data.days], [id, 'pending', 2]);
+  for (const [method, path] of [['POST', '/api/db/staff'], ['PUT', `/api/db/staff/${id}`], ['PATCH', '/api/db/attendance/2026-12-25'], ['POST', `/api/faces/${id}`], ['POST', '/api/restore']]) {
+    assert.equal((await staff(method, path, { x: 1 })).status, 403, path);
+  }
+  for (const path of ['/api/backup', '/api/punches']) assert.equal((await staff('GET', path)).status, 403, path);
+});
+
+test('managers do not see pay and cannot change staff', async (t) => {
+  const { admin, addStaff, signIn, id } = await setup(t);
+  await addStaff({ name: 'Boss', phone: '9000000004', pin: '555555', code: 'T4', access: 'manager' });
+  await admin('PUT', `/api/db/payroll/${id}_2026-11`, { staffId: id, month: '2026-11', net: 1 });
+  const manager = await signIn('9000000004', '555555');
+  assert.ok((await manager('GET', '/api/db/staff')).docs.every((d) => !('monthlySalary' in d.data)));
+  assert.deepEqual((await manager('GET', '/api/db/payroll')).docs, []);
+  assert.equal((await manager('PUT', `/api/db/staff/${id}`, { name: 'x', code: 'x' })).status, 403);
+  assert.equal((await manager('PUT', '/api/db/settings/punch', { matchPercent: 60, maxAccuracy: 1000, headTurn: false })).status, 403);
+  assert.equal((await manager('PUT', '/api/db/attendance/2026-12-24', { date: '2026-12-24', month: '2026-12', marks: { [id]: { s: 'P' } } })).status, 200);
+});
+
+test('strangers get nothing', async (t) => {
+  const { client } = await setup(t);
+  const c = client();
+  assert.equal((await c('GET', '/api/me')).role, null);
+  for (const path of ['/api/changes', '/api/db/staff', '/api/punches', '/api/backup']) assert.equal((await c('GET', path)).status, 401, path);
+});
+
+test('PINs are never sent back, and changing one signs the person out', async (t) => {
+  const { admin, staff, id } = await setup(t);
+  const { data } = (await admin('GET', '/api/db/staff')).docs.find((d) => d.id === id);
+  assert.deepEqual([data.hasPin, data.hasFace, 'pin' in data], [true, true, false]);
+  await admin('PUT', `/api/db/staff/${id}`, { ...data, pin: '' });
+  assert.equal((await staff('GET', '/api/me')).role, 'staff');
+  await admin('PUT', `/api/db/staff/${id}`, { ...data, pin: '777777' });
+  assert.equal((await staff('GET', '/api/me')).role, null);
+});
+
+test('two people cannot share a mobile number', async (t) => {
+  const { admin } = await setup(t);
+  for (const phone of ['9000000001', '9000000000']) {
+    assert.equal((await admin('POST', '/api/db/staff', { name: 'X', code: 'T9', phone, pin: '666666' })).error, 'mobile_taken');
+  }
 });
 
 test('five wrong PINs lock the number', async (t) => {
@@ -122,18 +236,57 @@ test('five wrong PINs lock the number', async (t) => {
 });
 
 test('one face cannot be saved for two people, and consent is required', async (t) => {
-  const { admin } = await setup(t);
-  await admin('POST', '/api/admin/staff', { name: 'Ravi', mobile: '9000000002', pin: '333333', officeId: 1 });
-  const { id } = (await admin('GET', '/api/admin/setup')).staff.find((s) => s.name === 'Ravi');
-  assert.equal((await admin('POST', `/api/admin/staff/${id}/face`, { photos: PHOTOS })).error, 'consent_needed');
-  assert.equal((await admin('POST', `/api/admin/staff/${id}/face`, { consent: true, photos: PHOTOS })).error, 'face_already_used');
+  const { admin, other } = await setup(t);
+  assert.equal((await admin('POST', `/api/faces/${other}`, { photos: PHOTOS })).error, 'consent_needed');
+  assert.equal((await admin('POST', `/api/faces/${other}`, { consent: true, photos: PHOTOS })).error, 'face_already_used');
 });
 
-test('removing staff ends the login, frees the number and keeps the record', async (t) => {
-  const { admin, staff, punch, id } = await setup(t);
+test('deleting staff ends the login, frees the number and keeps the punch log', async (t) => {
+  const { admin, staff, punch, id, addStaff } = await setup(t);
   await punch();
-  await admin('DELETE', `/api/admin/staff/${id}`);
-  assert.equal((await staff('GET', '/api/me')).status, 401);
-  assert.equal((await admin('POST', '/api/admin/staff', { name: 'New', mobile: '9000000001', pin: '444444', officeId: 1 })).status, 200);
-  assert.equal((await admin('GET', '/api/admin/punches?date=2026-12-25')).punches[0].name, 'Asha');
+  await admin('DELETE', `/api/db/staff/${id}`);
+  assert.equal((await staff('GET', '/api/me')).role, null);
+  assert.ok(await addStaff({ name: 'New', phone: '9000000001', pin: '444444' }));
+  assert.equal((await admin('GET', '/api/punches?date=2026-12-25')).punches[0].name, 'Asha');
+});
+
+test('bad records are refused', async (t) => {
+  const { admin, id } = await setup(t);
+  const bad = [
+    ['attendance/2026-12-25', { date: '2026-12-25', month: '2026-12', marks: { [id]: { s: '<img>' } } }],
+    ['attendance/2026-02-31', { date: '2026-02-31', month: '2026-02', marks: {} }],
+    ['offices/a', { branch: '', name: 'A', address: 'B', lat: 200, lng: 1, radius: 50 }],
+    ['settings/punch', { matchPercent: 10, maxAccuracy: 100, headTurn: true }],
+  ];
+  for (const [path, body] of bad) assert.equal((await admin('PUT', `/api/db/${path}`, body)).status, 422, path);
+  assert.equal((await admin('PUT', '/api/db/sessions/a', { a: 1 })).status, 404);
+});
+
+test('files are kept for the office only, and only photos and PDFs', async (t) => {
+  const { admin, staff } = await setup(t);
+  const pdf = Buffer.from('%PDF-1.4 test');
+  const { url } = await admin('POST', '/api/files', pdf, 'application/octet-stream');
+  assert.equal((await admin('GET', url)).status, 200);
+  assert.equal((await staff('GET', url)).status, 404);
+  assert.equal((await admin('POST', '/api/files', Buffer.from('<html>'), 'application/octet-stream')).error, 'unsupported_type');
+});
+
+test('a backup restores into an empty app, and a broken one changes nothing', async (t) => {
+  const first = await setup(t);
+  await first.punch();
+  await first.admin('POST', '/api/files', Buffer.from('%PDF-1.4 test'), 'application/octet-stream');
+  const { status, ...backup } = await first.admin('GET', '/api/backup');
+  assert.equal(status, 200);
+
+  const second = await setup(t);
+  const before = (await second.admin('GET', '/api/db/staff')).docs;
+  const broken = { ...backup, docs: [...backup.docs, { col: 'settings', id: 'punch', data: { matchPercent: 1 } }] };
+  assert.equal((await second.admin('POST', '/api/restore', broken)).error, 'bad_backup');
+  assert.deepEqual((await second.admin('GET', '/api/db/staff')).docs, before);
+
+  assert.equal((await second.admin('POST', '/api/restore', backup)).status, 200);
+  assert.deepEqual((await second.admin('GET', '/api/db/staff')).docs, (await first.admin('GET', '/api/db/staff')).docs);
+  assert.equal((await second.markOf('2026-12-25', first.id)).in, '09:05');
+  assert.equal((await second.admin('GET', '/api/punches?date=2026-12-25')).punches.length, 1);
+  assert.equal((await (await second.signIn('9000000001', '222222'))('GET', '/api/me')).id, first.id);
 });

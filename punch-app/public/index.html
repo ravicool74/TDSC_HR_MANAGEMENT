@@ -1,19 +1,522 @@
 <!DOCTYPE html>
-<html lang="hi-Latn">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#007a4e">
-<title>TDSC Punch-in</title>
+<meta name="theme-color" content="#00a86b">
+<title>TDSC staff and attendance</title>
 <link rel="icon" href="logo.png">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="manifest" href="app.webmanifest">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="hr.css">
+<link rel="stylesheet" href="punch.css">
 </head>
 <body>
-<div id="app"></div>
-<div id="toast" role="status" aria-live="polite"></div>
-<noscript>Is app ke liye JavaScript chalu karein.</noscript>
-<script type="module" src="app.js"></script>
+<header><div class="wrap">
+  <div class="brand"><img src="logo.png" alt="TDSC logo"><h1>TDSC staff and attendance<small id="sub">Loading your records…</small></h1></div>
+  <nav id="nav" aria-label="Sections">
+    <button data-view="home" aria-current="page">Home</button>
+    <button data-view="today">Attendance</button>
+    <button data-view="calendar">Monthly calendar</button>
+    <button data-view="staff">Staff</button>
+    <button data-view="leave">Leave</button>
+    <button data-view="salary">Salary</button>
+    <button data-view="checkin">Check-in</button>
+    <button data-view="punches">Punch log</button>
+    <button data-view="shifts">Shifts</button>
+    <button data-view="payments">Payments</button>
+    <button data-view="reports">Reports</button>
+    <button data-view="settings">Settings</button>
+  </nav>
+</div></header>
+<nav id="bnav" aria-label="Main menu">
+  <button data-view="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/></svg>Home</button>
+  <button data-view="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l2 2 4-4"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg>Attendance</button>
+  <button data-view="checkin"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 17h4"/></svg>Check-in</button>
+  <button data-view="salary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>Salary</button>
+  <button data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</button>
+</nav>
+
+<main class="wrap">
+  <div id="banner" role="status"></div>
+
+  <!-- Login -->
+  <section id="view-login" hidden>
+    <form id="lgForm" class="lg" autocomplete="off">
+      <img src="logo.png" alt="TDSC logo">
+      <h2>Sign in to TDSC</h2>
+      <p class="note">Use the mobile number and PIN your admin gave you.</p>
+      <label>Mobile number<input id="lgPhone" type="tel" inputmode="numeric" maxlength="14" required autocomplete="username"></label>
+      <label>6-digit PIN<input id="lgPin" type="password" inputmode="numeric" maxlength="6" required autocomplete="current-password"></label>
+      <p class="warn" id="lgErr"></p>
+      <button class="btn pri" type="submit" style="width:100%;min-height:52px;font-size:18px">Sign in</button>
+      <p class="note" id="lgWait">Loading staff records…</p>
+    </form>
+  </section>
+
+  <!-- Staff's own screen -->
+  <section id="view-me" hidden>
+    <div id="meMsg" class="xmsg" role="status"></div>
+    <div id="meBody"></div>
+    <form id="meLv" class="box" autocomplete="off">
+      <h3>Ask for leave</h3>
+      <div class="grid">
+        <label>Leave type<select id="mlType"><option value="CL">Casual leave (CL)</option><option value="SL">Sick leave (SL)</option><option value="PL">Paid leave (PL)</option><option value="LWP">Unpaid leave (LWP)</option></select></label>
+        <label>From<input type="date" id="mlFrom" required></label>
+        <label>To<input type="date" id="mlTo"></label>
+        <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="mlHalf"> Half day</label>
+        <label style="grid-column:1/-1">Reason<input id="mlReason" maxlength="200"></label>
+      </div>
+      <button class="btn pri" type="submit">Send request</button>
+    </form>
+    <h3>My leave requests</h3>
+    <div id="meReqs"></div>
+  </section>
+
+  <!-- Home -->
+  <section id="view-home" hidden>
+    <div class="hm-top">
+      <select id="hBranch" aria-label="Branch"></select>
+      <button class="btn" type="button" data-goto="today">Mark attendance</button>
+    </div>
+    <div class="hm-card">
+      <div class="hm-cnt" id="hCounts"></div>
+      <button type="button" class="hm-foot" data-goto="today"><span id="hTotal">Total staff</span><span>Edit attendance ›</span></button>
+    </div>
+    <div class="hm-acts" id="hActs"></div>
+    <div id="hReq"></div>
+    <div class="hm-search">
+      <input type="search" id="hSearch" placeholder="Search staff by name, ID or role" aria-label="Search staff">
+      <select id="hSort" aria-label="Show"><option value="">Everyone</option><option value="in">Punched in</option><option value="out">Punched out</option><option value="none">Not punched in</option></select>
+    </div>
+    <div id="hList"></div>
+    <button class="fab" type="button" data-go="staff-add">+ Add staff</button>
+  </section>
+
+  <!-- One staff member -->
+  <section id="view-person" hidden>
+    <div class="ps-top">
+      <div class="ps-row">
+        <button class="ps-back" type="button" data-goto="home" aria-label="Back to home">‹</button>
+        <span class="av" id="psAv"></span>
+        <div class="ps-nm"><b id="psName"></b><span id="psSub"></span></div>
+        <button class="btn em" type="button" id="psEdit">Edit</button>
+      </div>
+      <div class="ps-tabs" role="tablist">
+        <button type="button" data-pstab="att" role="tab">Attendance</button>
+        <button type="button" data-pstab="sal" role="tab">Salary</button>
+        <button type="button" data-pstab="notes" role="tab">Notes</button>
+      </div>
+    </div>
+    <div class="ps-for">
+      <span>Showing</span>
+      <button class="btn sq" type="button" id="psPrev" aria-label="Previous month">‹</button>
+      <input type="month" id="psMonth" aria-label="Month">
+      <button class="btn sq" type="button" id="psNext" aria-label="Next month">›</button>
+    </div>
+    <div id="psMsg" class="xmsg" role="status"></div>
+    <div id="psBody"></div>
+  </section>
+
+  <!-- Daily attendance -->
+  <section id="view-today">
+    <div class="bar">
+      <div class="row">
+        <button class="btn sq" id="dPrev" aria-label="Previous day">‹</button>
+        <input type="date" id="dDate" aria-label="Attendance date">
+        <button class="btn sq" id="dNext" aria-label="Next day">›</button>
+        <button class="btn" id="dToday">Today</button>
+      </div>
+      <div class="row">
+        <select id="dBranch" aria-label="Branch" hidden></select>
+        <input type="search" id="dSearch" placeholder="Search staff" aria-label="Search staff">
+        <button class="btn em" id="dAllP">Mark unmarked as present</button>
+      </div>
+    </div>
+    <div class="sum" id="dSum"></div>
+    <p class="note" id="dHol"></p>
+    <div id="dList"></div>
+  </section>
+
+  <!-- Monthly calendar -->
+  <section id="view-calendar" hidden>
+    <div class="bar">
+      <div class="row">
+        <select id="cEmp" aria-label="Employee"></select>
+      </div>
+      <div class="row">
+        <button class="btn sq" id="cPrev" aria-label="Previous month">‹</button>
+        <input type="month" id="cMonth" aria-label="Month">
+        <button class="btn sq" id="cNext" aria-label="Next month">›</button>
+      </div>
+    </div>
+    <div id="cBody"></div>
+  </section>
+
+  <!-- Staff directory -->
+  <section id="view-staff" hidden>
+    <div class="bar">
+      <h2 id="sCount">Staff</h2>
+      <div class="row">
+        <input type="search" id="sSearch" placeholder="Search name, ID, role" aria-label="Search staff directory">
+        <label class="chk"><input type="checkbox" id="sShowOff"> Show inactive</label>
+        <button class="btn pri" id="sAdd">Add staff</button>
+      </div>
+    </div>
+    <form id="form" autocomplete="off">
+      <h2 id="fTitle">Add staff</h2>
+      <div class="grid">
+        <label>Full name<input id="fName" required maxlength="80"></label>
+        <label>Staff ID<input id="fCode" required maxlength="20"></label>
+        <label>Designation<input id="fRole" maxlength="60" list="roles"></label>
+        <label>Department<input id="fDept" maxlength="60" list="depts"></label>
+        <label>Phone<input id="fPhone" type="tel" maxlength="20" inputmode="tel"></label>
+        <label>Joining date<input id="fJoin" type="date"></label>
+        <label>Pay type<select id="fPayType"><option value="monthly">Monthly salary</option><option value="daily">Daily wage</option><option value="hourly">Hourly wage</option><option value="weekly">Weekly wage</option></select></label>
+        <label id="fSalL">Monthly salary (₹)<input id="fSal" type="number" min="0" step="1" inputmode="numeric"></label>
+        <label id="fRateL" hidden><span id="fRateT">Pay per day (₹)</span><input id="fRate" type="number" min="0" step="0.5" inputmode="decimal"></label>
+        <label>Branch<select id="fBranch"></select></label>
+        <label>Usual shift<select id="fShift"></select></label>
+        <label>Login PIN (6 digits)<input id="fPin" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off"></label>
+        <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="fPf"> PF deducted</label>
+        <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="fEsi"> ESI deducted</label>
+        <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="fPt"> Professional tax deducted</label>
+        <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="fActive" checked> Currently working</label>
+        <label>App access<select id="fAccess"><option value="staff">Staff: own punch in, leave and payslips</option><option value="manager">Manager: attendance and leave approval</option><option value="admin">Admin: everything</option></select></label>
+        <div class="bd-row" id="fBd"><p class="note"><b>Salary breakup (optional, monthly ₹).</b> Leave empty to show one "Monthly salary" line. Anything left over shows as balance allowance. PF is worked out on Basic plus DA.</p>
+          <label>Basic<input id="bBasic" type="number" min="0" step="1" inputmode="numeric"></label>
+          <label>DA<input id="bDa" type="number" min="0" step="1" inputmode="numeric"></label>
+          <label>HRA<input id="bHra" type="number" min="0" step="1" inputmode="numeric"></label>
+          <label>Conveyance<input id="bConv" type="number" min="0" step="1" inputmode="numeric"></label>
+          <label>Special allowance<input id="bSpec" type="number" min="0" step="1" inputmode="numeric"></label>
+          <label>Other allowance<input id="bOther" type="number" min="0" step="1" inputmode="numeric"></label>
+        </div>
+      </div>
+      <datalist id="roles"></datalist><datalist id="depts"></datalist>
+      <div class="row">
+        <button class="btn pri" type="submit" id="fSave">Save</button>
+        <button class="btn" type="button" id="fCancel">Cancel</button>
+        <button class="btn danger" type="button" id="fDel" hidden>Delete</button>
+      </div>
+      <div class="dlg" id="fDelAsk">Delete this staff member? Their attendance marks stay in the records.
+        <button class="btn danger" type="button" id="fDelYes">Yes, delete</button>
+        <button class="btn" type="button" id="fDelNo">Keep</button>
+      </div>
+    </form>
+    <div id="sProf" class="profhost"></div>
+    <div id="sList"></div>
+  </section>
+
+  <!-- Salary -->
+  <section id="view-salary" hidden>
+    <div class="bar">
+      <div class="row">
+        <button class="btn sq" id="pPrev" aria-label="Previous month">‹</button>
+        <input type="month" id="pMonth" aria-label="Salary month">
+        <button class="btn sq" id="pNext" aria-label="Next month">›</button>
+      </div>
+      <div class="row">
+        <select id="pBranch" aria-label="Branch" hidden></select>
+        <label class="chk"><input type="checkbox" id="pOff"> Include inactive</label>
+        <button class="btn" id="pCsv" hidden>Download register (CSV)</button>
+        <button class="btn" id="pAll" hidden>Download all payslips</button>
+        <button class="btn em" id="pFin" hidden>Finalise payslips</button>
+      </div>
+    </div>
+    <div class="dlg" id="pAsk"><span id="pAskT"></span>
+      <button class="btn pri" type="button" id="pAskYes">Yes, finalise</button>
+      <button class="btn" type="button" id="pAskNo">Not yet</button>
+    </div>
+    <div id="payMsg" class="pmsg" role="status"></div>
+    <div class="sum" id="pSum" style="margin-top:12px"></div>
+    <p class="note" id="pWarn"></p>
+    <div id="pEdit"></div>
+    <div id="pList"></div>
+    <div id="pSlip"></div>
+    <details style="margin-top:24px">
+      <summary class="note" style="cursor:pointer;min-height:44px">Salary rules used (please confirm)</summary>
+      <ul class="note">
+        <li>Monthly staff: pay per day is the monthly salary divided by the days in that month. Weekly staff: the weekly wage divided by 7, for each day of the month.</li>
+        <li>Daily-wage staff are paid for days worked (present, late, half of a half day, paid leave, and holidays if Settings says so). Hourly staff are paid for the hours between punch in and punch out, less the shift break; a day marked present without punch times counts as a full shift.</li>
+        <li>Overtime, late and early-leaving fines, PF, ESI and professional tax follow the amounts in Settings.</li>
+        <li>Absent and unpaid leave (LWP) cut one day's pay, a half day or half-day LWP cuts half. Days before the joining date are not paid.</li>
+        <li>Present, late, paid leave (CL, SL, PL), weekly off and days not yet marked are paid.</li>
+        <li>An advance is taken back in full from the next salary unless you enter a smaller amount. Whatever is left carries to later months once a month is finalised.</li>
+        <li>Loss of pay is rounded to the nearest rupee. PF, ESI and professional tax are cut only for staff ticked for them in their staff record.</li>
+      </ul>
+    </details>
+  </section>
+
+  <!-- Leave management -->
+  <section id="view-leave" hidden>
+    <div id="lvMsg" class="lvmsg" role="status"></div>
+    <div class="sum" id="lvSum"></div>
+    <div class="row lvtabs" id="lvTabs" style="margin-bottom:16px">
+      <button class="btn" type="button" data-lvtab="req">Requests</button>
+      <button class="btn" type="button" data-lvtab="apply">Apply leave</button>
+      <button class="btn" type="button" data-lvtab="bal">Balances</button>
+      <button class="btn" type="button" data-lvtab="set">Leave rules</button>
+    </div>
+
+    <div id="lvReq">
+      <div class="row" style="margin-bottom:12px">
+        <select id="lvFStatus" aria-label="Show requests">
+          <option value="pending">Waiting for approval</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="">All requests</option>
+        </select>
+        <select id="lvFEmp" aria-label="Employee"></select>
+      </div>
+      <div class="dlg" id="lvAsk"><span id="lvAskT"></span>
+        <input id="lvNote" placeholder="Note (optional)" maxlength="200" aria-label="Note for this decision">
+        <button class="btn danger" type="button" id="lvAskYes">Confirm</button>
+        <button class="btn" type="button" id="lvAskNo">Back</button>
+      </div>
+      <div id="lvList"></div>
+    </div>
+
+    <form id="lvApply" hidden autocomplete="off">
+      <h2>Apply leave</h2>
+      <div class="grid">
+        <label>Employee<select id="laEmp" required></select></label>
+        <label>Leave type<select id="laType"></select></label>
+        <label>From<input type="date" id="laFrom" required></label>
+        <label>To<input type="date" id="laTo"></label>
+        <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="laHalf"> Half day (one date only)</label>
+        <label style="grid-column:1/-1">Reason<input id="laReason" maxlength="200"></label>
+      </div>
+      <div class="lvprev" id="laPrev">Pick an employee and dates to see the day count and balance.</div>
+      <div class="row">
+        <button class="btn pri" type="submit" id="laSave">Save request</button>
+        <button class="btn em" type="button" id="laApprove">Save and approve</button>
+      </div>
+    </form>
+
+    <div id="lvBal" hidden>
+      <div class="bar">
+        <div class="row"><select id="lbYear" aria-label="Leave year"></select></div>
+        <button class="btn" type="button" id="lbCarry"></button>
+      </div>
+      <div class="dlg" id="lbAsk"><span id="lbAskT"></span>
+        <button class="btn em" type="button" id="lbAskYes">Carry forward</button>
+        <button class="btn" type="button" id="lbAskNo">Back</button>
+      </div>
+      <div id="lbTable"></div>
+      <p class="note">Each cell shows days left out of the year's total. The total is the yearly quota (less for staff who joined during the year) plus days carried from last year.</p>
+    </div>
+
+    <div id="lvSet" hidden>
+      <h2>Leave types</h2>
+      <div id="lsTypes"></div>
+      <div class="row" style="margin:12px 0 28px"><button class="btn pri" type="button" id="lsSave">Save leave rules</button><span class="note" id="lsSaved"></span></div>
+      <h2>Holidays</h2>
+      <p class="note">Holidays and Sundays inside a leave period are not counted as leave days.</p>
+      <div class="row" style="margin-bottom:12px">
+        <input type="date" id="lhDate" aria-label="Holiday date">
+        <input id="lhName" placeholder="Holiday name" maxlength="60" aria-label="Holiday name">
+        <button class="btn" type="button" id="lhAdd">Add holiday</button>
+      </div>
+      <div id="lhList"></div>
+    </div>
+  </section>
+
+  <!-- Check-in kiosk -->
+  <section id="view-checkin" hidden>
+    <div id="kMsg" class="xmsg" role="status"></div>
+    <div class="kio">
+      <div class="kio-hd">
+        <div><b id="kClock">--:--</b><span id="kDate"></span></div>
+        <div class="row">
+          <select id="kBranch" aria-label="Branch" hidden></select>
+          <button class="btn" type="button" id="kQr">Staff QR cards</button>
+          <button class="btn" type="button" id="kFull">Kiosk mode</button>
+        </div>
+      </div>
+      <label class="kscan">Scan your QR card or type your staff ID
+        <input id="kCode" autocomplete="off" placeholder="e.g. TDSC-004" enterkeyhint="go">
+      </label>
+      <div id="kBody"></div>
+    </div>
+    <p class="note">Put this screen on a phone or tablet at the entrance, signed in as admin or manager. Staff tap their name (or scan their QR card with a handheld scanner), enter their PIN, and punch in or out. Each punch checks the location and the face. They can also ask for leave here; the request waits in the Leave tab for approval. Kiosk mode hides the other tabs.</p>
+  </section>
+
+  <!-- Every punch, and every one that was refused -->
+  <section id="view-punches" hidden>
+    <div class="bar">
+      <h2>Punch log</h2>
+      <input type="date" id="plDate" aria-label="Date" style="width:auto">
+    </div>
+    <div id="plBody"></div>
+  </section>
+
+  <!-- Shifts and roster -->
+  <section id="view-shifts" hidden>
+    <div id="shMsg" class="xmsg" role="status"></div>
+    <div class="box">
+      <h3>Shifts</h3>
+      <p class="note" style="margin-top:0">A shift ending before it starts runs past midnight (night shift). Grace is how many minutes late someone can be before it counts as late; leave it empty to use the setting.</p>
+      <div id="shList"></div>
+      <div class="row" style="margin-top:12px"><button class="btn" type="button" id="shAdd">Add shift</button><button class="btn pri" type="button" id="shSave">Save shifts</button><span class="note" id="shSaved"></span></div>
+    </div>
+    <div class="bar">
+      <h2>Weekly roster</h2>
+      <div class="row">
+        <button class="btn sq" id="roPrev" aria-label="Previous week">‹</button>
+        <input type="date" id="roWeek" aria-label="Week starting">
+        <button class="btn sq" id="roNext" aria-label="Next week">›</button>
+        <select id="roBranch" aria-label="Branch" hidden></select>
+      </div>
+    </div>
+    <p class="note">Each cell is the shift for that day. "Usual" uses the shift in the staff record. Changes save as you pick.</p>
+    <div id="roGrid"></div>
+  </section>
+
+  <!-- Payments -->
+  <section id="view-payments" hidden>
+    <div id="pyMsg" class="xmsg" role="status"></div>
+    <div class="sum" id="pySum"></div>
+    <form id="pyForm" class="box" autocomplete="off">
+      <h3>Record a payment</h3>
+      <div class="grid">
+        <label>Staff<select id="pyEmp" required></select></label>
+        <label>What for<select id="pyKind"><option value="salary">Salary payment</option><option value="advance">Advance given</option></select></label>
+        <label>Amount (₹)<input id="pyAmt" type="number" min="1" step="1" inputmode="numeric" required></label>
+        <label>Date paid<input id="pyDate" type="date" required></label>
+        <label id="pyMonthL">Salary month<input id="pyMonth" type="month"></label>
+        <label>Paid by<select id="pyMode"><option>Cash</option><option>Bank transfer</option><option>UPI</option><option>Cheque</option></select></label>
+        <label style="grid-column:1/-1">Note<input id="pyNote" maxlength="120" placeholder="e.g. UPI ref 4521"></label>
+      </div>
+      <p class="note" id="pyHint"></p>
+      <button class="btn pri" type="submit" id="pySave">Save payment</button>
+    </form>
+    <div class="bar"><h2>What each person is owed</h2><select id="pyBranch" aria-label="Branch" hidden></select></div>
+    <div id="pyLedger"></div>
+    <div class="bar" style="margin-top:28px"><h2 id="pyHistT">All payments</h2><select id="pyFilter" aria-label="Show payments for"></select></div>
+    <div class="dlg" id="pyAsk"><span id="pyAskT"></span><button class="btn danger" type="button" id="pyAskYes">Delete</button><button class="btn" type="button" id="pyAskNo">Keep</button></div>
+    <div id="pyHist"></div>
+    <p class="note">"Earned" adds up finalised payslips only, so finalise each month in the Salary tab. An advance saved here is also added to that month's advance in the Salary tab, so it is recovered from salary.</p>
+  </section>
+
+  <!-- Reports -->
+  <section id="view-reports" hidden>
+    <div id="rpMsg" class="xmsg" role="status"></div>
+    <div class="bar">
+      <div class="row">
+        <button class="btn sq" id="rpPrev" aria-label="Previous month">‹</button>
+        <input type="month" id="rpMonth" aria-label="Report month">
+        <button class="btn sq" id="rpNext" aria-label="Next month">›</button>
+        <select id="rpBranch" aria-label="Branch" hidden></select>
+      </div>
+      <div class="row"><button class="btn" type="button" id="rpPdf">Staff attendance reports (PDF)</button><button class="btn em" type="button" id="rpXlsx">Download Excel report</button></div>
+    </div>
+    <h2 id="rpTitle" style="margin-bottom:14px"></h2>
+    <div class="sum" id="rpSum"></div>
+    <h3>Attendance each day</h3>
+    <div class="bars" id="rpBars"></div>
+    <h3>By staff member</h3>
+    <div id="rpTable"></div>
+  </section>
+
+  <!-- Settings -->
+  <section id="view-settings" hidden>
+    <div id="stMsg" class="xmsg" role="status"></div>
+    <form id="stForm" autocomplete="off">
+    <div class="box">
+      <h3>Company details</h3>
+      <p class="note" style="margin-top:0">Printed at the top of attendance reports and payslips.</p>
+      <div class="setg">
+        <label style="grid-column:1/-1">Company name<input id="st_coName" maxlength="120"></label>
+        <label style="grid-column:1/-1">Address<input id="st_coAddr" maxlength="200"></label>
+        <label>GSTIN<input id="st_coGstin" maxlength="20"></label>
+      </div>
+    </div>
+    <div class="box">
+      <h3>Branches</h3>
+      <p class="note" style="margin-top:0">Add each site, then save. Each branch gets its own punch-in location below. You can also filter attendance, salary, check-in and reports by branch.</p>
+      <div class="brs" id="stBrs"></div>
+      <div class="row"><input id="stBrNew" placeholder="Branch name" maxlength="40" aria-label="New branch name"><button class="btn" type="button" id="stBrAdd">Add branch</button></div>
+    </div>
+    <div class="box">
+      <h3>Overtime</h3>
+      <div class="setg">
+        <label class="chk"><input type="checkbox" id="st_otOn"> Pay overtime</label>
+        <label>Overtime rate (× normal hourly pay)<input id="st_otMult" type="number" min="0" step="0.25"></label>
+        <label>Count overtime after (minutes beyond shift)<input id="st_otMin" type="number" min="0" step="5"></label>
+      </div>
+      <p class="note">Normal hourly pay is the day's pay divided by the shift hours. Overtime comes from punch-out times.</p>
+    </div>
+    <div class="box">
+      <h3>Late and early-leaving fines</h3>
+      <div class="setg">
+        <label class="chk"><input type="checkbox" id="st_fineOn"> Cut fines from salary</label>
+        <label>Grace for late (minutes)<input id="st_lateGrace" type="number" min="0" step="1"></label>
+        <label>Free late days a month<input id="st_lateFree" type="number" min="0" step="1"></label>
+        <label>Fine per late day (₹)<input id="st_lateFineDay" type="number" min="0" step="1"></label>
+        <label>Fine per late minute (₹)<input id="st_lateFineMin" type="number" min="0" step="0.5"></label>
+        <label>Grace for leaving early (minutes)<input id="st_earlyGrace" type="number" min="0" step="1"></label>
+        <label>Fine per early day (₹)<input id="st_earlyFineDay" type="number" min="0" step="1"></label>
+        <label>Fine per early minute (₹)<input id="st_earlyFineMin" type="number" min="0" step="0.5"></label>
+      </div>
+      <p class="note">Someone is late when they punch in after shift start plus grace; the late minutes count from shift start. Days marked Late without a punch time count as late days too.</p>
+    </div>
+    <div class="box">
+      <h3>Wages</h3>
+      <div class="setg"><label class="chk"><input type="checkbox" id="st_holidayPaidDaily"> Pay daily and hourly staff for holidays</label></div>
+    </div>
+    <div class="box">
+      <h3>PF, ESI and professional tax</h3>
+      <p class="note" style="margin-top:0">These apply only to staff ticked for them in their staff record. Check the rates and your state's professional tax slab with your accountant.</p>
+      <div class="setg">
+        <label>PF, employee share (%)<input id="st_pfRate" type="number" min="0" step="0.25"></label>
+        <label>PF, employer share (%)<input id="st_pfEr" type="number" min="0" step="0.25"></label>
+        <label>PF wage ceiling (₹, 0 for none)<input id="st_pfCap" type="number" min="0" step="1"></label>
+        <label>ESI, employee share (%)<input id="st_esiRate" type="number" min="0" step="0.05"></label>
+        <label>ESI, employer share (%)<input id="st_esiEr" type="number" min="0" step="0.05"></label>
+        <label>ESI applies up to monthly pay (₹)<input id="st_esiLimit" type="number" min="0" step="1"></label>
+        <label>Professional tax a month (₹)<input id="st_ptAmt" type="number" min="0" step="1"></label>
+        <label>Professional tax from monthly pay of (₹)<input id="st_ptMin" type="number" min="0" step="1"></label>
+      </div>
+    </div>
+    <div class="row" style="margin-bottom:28px"><button class="btn pri" type="submit" id="stSave">Save settings</button><span class="note" id="stSaved"></span></div>
+    </form>
+    <div id="hostSettings"></div>
+    <div class="box">
+      <h3>Holiday calendar</h3>
+      <p class="note" style="margin-top:0">Holidays show on the attendance screens, are skipped when counting leave, and are paid. These are the same holidays as in Leave rules.</p>
+      <div class="row" style="margin-bottom:12px">
+        <input type="date" id="hoDate" aria-label="Holiday date">
+        <input id="hoName" placeholder="Holiday name" maxlength="60" aria-label="Holiday name">
+        <button class="btn" type="button" id="hoAdd">Add holiday</button>
+        <button class="btn" type="button" id="hoNat"></button>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <input type="month" id="hoMonth" aria-label="Month to mark">
+        <button class="btn em" type="button" id="hoMark">Mark holidays in attendance</button>
+      </div>
+      <div id="hoList"></div>
+    </div>
+  </section>
+
+  <details style="margin-top:36px">
+    <summary class="note" style="cursor:pointer;min-height:44px">Rules this app assumes (please confirm)</summary>
+    <ul class="note">
+      <li>Statuses: Present, Absent, Half day, Late (counts as present), Leave (CL, SL, PL or LWP, full or half day), Weekly off, Holiday (paid).</li>
+      <li>Sunday is shaded as the weekly off day but is not marked automatically.</li>
+      <li>Paid days estimate = present + late + half of each half day + paid leave (CL, SL, PL) + weekly offs + days not yet marked. LWP and absent are unpaid. Mark every day so the numbers are right.</li>
+      <li>Salary is shown in Indian rupees. Staff IDs default to TDSC-001, TDSC-002 and so on.</li>
+    </ul>
+  </details>
+</main>
+
+<dialog id="punchBox" aria-labelledby="punchTitle"></dialog>
+
+<script src="host.js"></script>
+<script type="module" src="punch.js"></script>
+<script src="hr-core.js"></script>
+<script src="hr-salary.js"></script>
+<script src="hr-leave.js"></script>
+<script src="hr-extras.js"></script>
 </body>
 </html>

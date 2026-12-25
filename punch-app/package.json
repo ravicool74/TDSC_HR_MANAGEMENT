@@ -1,8 +1,8 @@
 {
-  "name": "tdsc-punch-app",
+  "name": "tdsc-hr-app",
   "version": "1.0.0",
   "private": true,
-  "description": "TDSC punch-in with face match and office location check",
+  "description": "TDSC HR: staff, attendance, leave and salary, with face and location punch-in",
   "engines": {
     "node": ">=22.13"
   },
