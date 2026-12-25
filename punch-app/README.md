@@ -32,6 +32,10 @@ Repository ka `render.yaml` free plan par test ke liye hai. Free plan ka disk ha
 3. Employee ki sahmati lekar **Register face** se chehra register karein.
 4. **Send login** se link aur PIN bhejein.
 
+## Android par install
+
+App ka link Chrome mein kholein aur **Install app** dabayein. Button na dikhe toh Chrome ke menu mein **Add to Home screen** chunein.
+
 ## Kaun kya dekh sakta hai
 
 Yeh niyam server par lagu hote hain (`lib/policy.js`), sirf screen par nahi.

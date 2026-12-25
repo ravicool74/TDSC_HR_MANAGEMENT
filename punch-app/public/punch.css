@@ -5,6 +5,8 @@
 #punchBox p { margin: 0 0 12px; }
 @media (max-width: 500px) { #punchBox { min-height: 100dvh; border: 0; border-radius: 0; } }
 
+#installBar[hidden] { display: none; }
+
 .camera { position: relative; aspect-ratio: 3 / 4; max-height: 68dvh; margin: 0 auto 14px; border-radius: 18px; overflow: hidden; background: #0b1511; }
 .camera video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .camera.mirror video { transform: scaleX(-1); }

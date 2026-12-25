@@ -100,6 +100,14 @@ const downloads={
   },
 };
 
+/* ---------- install on the phone ---------- */
+/* Chrome on Android offers this only when the app can be installed and is not installed yet. */
+let installer=null;
+const showInstall=on=>{document.getElementById('installBar').hidden=!on};
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;showInstall(true)});
+addEventListener('appinstalled',()=>{installer=null;showInstall(false)});
+document.getElementById('installApp').addEventListener('click',()=>{const p=installer;installer=null;showInstall(false);p?.prompt()});
+
 async function whoAmI(){
   for(;;){
     try{me=await api('GET','/api/me');return me}
