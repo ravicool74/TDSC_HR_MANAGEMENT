@@ -4,23 +4,28 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
-const { createAuth, hashPin } = require('./auth');
-const { getSettings, saveSettings } = require('./db');
-const geo = require('./geo');
+const attendance = require('./attendance');
+const { createAuth, digits, hashPin } = require('./auth');
+const { createBackup, restoreBackup } = require('./backup');
 const defaultFace = require('./face');
+const geo = require('./geo');
+const policy = require('./policy');
+const { createStore, isMap, merge } = require('./store');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const MAX_BODY = 3 * 1024 * 1024;
-const COOKIE = 'punch_session';
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
+};
+const MB = 1024 * 1024;
+const MAX_JSON = 3 * MB;
+const MAX_FILE = 5 * MB;
+const MAX_RESTORE = 60 * MB;
+const COOKIE = 'hr_session';
 const CHALLENGE_MS = 90 * 1000;
 const REPEAT_MS = 60 * 1000;
-// An "in" older than this is a forgotten punch-out, so the next punch is a new "in".
-const LONGEST_SHIFT_MS = 16 * 3600 * 1000;
 const ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 15;
-const IST_MS = 5.5 * 3600 * 1000;
-const DAY_MS = 24 * 3600 * 1000;
 
 class HttpError extends Error {
   constructor(status, code, extra) {
@@ -32,88 +37,35 @@ class HttpError extends Error {
 const need = (ok, code) => {
   if (!ok) throw new HttpError(400, code);
 };
-const text = (v, max) => (typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim() : null);
-const within = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 
-/** Start and end of an Indian calendar day, as UTC milliseconds. */
-function istDay(date) {
-  const start = Date.parse(`${date}T00:00:00Z`);
-  const real = /^\d{4}-\d{2}-\d{2}$/.test(date) && start && new Date(start).toISOString().startsWith(date);
-  need(real, 'bad_date');
-  return [start - IST_MS, start - IST_MS + DAY_MS];
+function fileType(data) {
+  const starts = (...bytes) => bytes.every((b, i) => data[i] === b);
+  if (starts(0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (starts(0x89, 0x50, 0x4e, 0x47)) return 'image/png';
+  if (starts(0x25, 0x50, 0x44, 0x46)) return 'application/pdf';
+  if (data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
 }
-const istDate = (ms) => new Date(ms + IST_MS).toISOString().slice(0, 10);
 
 function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, now = Date.now }) {
-  const auth = createAuth(db);
+  const store = createStore(db);
+  const auth = createAuth(db, store);
   const challenges = new Map();
   const attempts = new Map();
   const routes = [];
-  const route = (method, pattern, role, handler) => routes.push({ method, pattern, role, handler });
+  const route = (method, pattern, roles, handler) => routes.push({ method, pattern, roles, handler });
+  const EVERYONE = ['admin', 'manager', 'staff'];
+  const OFFICE = ['admin', 'manager'];
+  const ADMIN = ['admin'];
 
-  const officeById = (id) => db.prepare('SELECT * FROM offices WHERE id = ?').get(id ?? null);
-  const staffById = (id) => {
-    const user = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'staff' AND active = 1").get(id);
-    if (!user) throw new HttpError(404, 'not_found');
-    return user;
-  };
-  const lastPunch = (userId) =>
-    db.prepare('SELECT * FROM punches WHERE user_id = ? AND ok = 1 ORDER BY at DESC, id DESC LIMIT 1').get(userId);
-  const nextKind = (userId) => {
-    const last = lastPunch(userId);
-    return last?.kind === 'in' && now() - last.at < LONGEST_SHIFT_MS ? 'out' : 'in';
-  };
-  const punchView = (p) => ({
-    id: p.id, kind: p.kind, ok: Boolean(p.ok), reason: p.reason, at: p.at, place: p.place, address: p.address,
-    lat: p.lat, lng: p.lng, accuracy: p.accuracy, distance: p.distance, matchPercent: p.match_percent,
-  });
+  const punchRules = () => ({ ...policy.DEFAULT_PUNCH_RULES, ...store.get('settings', 'punch') });
+  const savedFace = (staffId) => db.prepare('SELECT data FROM faces WHERE staff_id = ?').get(staffId)?.data;
 
-  function record(user, office, reading, result) {
-    const has = geo.isPoint(reading);
-    const { lastInsertRowid } = db
-      .prepare(
-        `INSERT INTO punches (user_id, kind, ok, reason, at, place, address, lat, lng, accuracy, distance, match_percent)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        user.id, nextKind(user.id), result.ok ? 1 : 0, result.reason ?? null, now(),
-        // Only a punch inside the radius may carry the office's name.
-        result.ok ? office.name : null, result.ok ? office.address : null,
-        has ? reading.lat : null, has ? reading.lng : null, has ? reading.accuracy ?? null : null,
-        result.distance ?? null, result.percent ?? null,
-      );
-    return punchView(db.prepare('SELECT * FROM punches WHERE id = ?').get(lastInsertRowid));
-  }
-
-  function limitAttempts(userId) {
-    const recent = (attempts.get(userId) || []).filter((t) => now() - t < ATTEMPT_WINDOW_MS);
-    if (recent.length >= MAX_ATTEMPTS) throw new HttpError(429, 'too_many_attempts');
-    attempts.set(userId, [...recent, now()]);
-  }
-
-  function readyToPunch(user) {
-    const office = officeById(user.office_id);
-    if (!office) throw new HttpError(409, 'no_office');
-    if (!user.face) throw new HttpError(409, 'no_saved_face');
-    const last = lastPunch(user.id);
-    if (last && now() - last.at < REPEAT_MS) throw new HttpError(409, 'just_punched');
-    return office;
-  }
-
-  function requireLocation(user, office, reading, settings) {
-    const place = geo.checkLocation(reading, office, settings.maxAccuracy);
-    if (!place.ok) {
-      record(user, office, reading, place);
-      throw new HttpError(403, place.reason, { distance: place.distance, radius: office.radius, accuracy: reading?.accuracy });
-    }
-    return place;
-  }
-
-  // ---- everyone ----
+  // ---- sign in ----
   route('POST', /^\/api\/login$/, null, async ({ body, setCookie }) => {
-    const mobile = String(body.mobile ?? '');
+    const mobile = digits(body.mobile);
     const pin = String(body.pin ?? '');
-    need(/^\d{10}$/.test(mobile) && /^\d{6}$/.test(pin), 'wrong_login');
+    if (!/^\d{10}$/.test(mobile) || !/^\d{6}$/.test(pin)) throw new HttpError(401, 'wrong_login');
     const result = await auth.login(mobile, pin);
     if (result.error) throw new HttpError(result.error === 'locked' ? 429 : 401, result.error);
     setCookie(result.token, result.maxAge);
@@ -124,82 +76,275 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
     setCookie('', 0);
     return {};
   });
-  route('GET', /^\/api\/me$/, 'any', ({ user }) => {
-    if (user.role === 'admin') return { role: 'admin', name: user.name };
-    const [from, to] = istDay(istDate(now()));
-    return {
-      role: 'staff',
-      name: user.name,
-      hasFace: Boolean(user.face),
-      office: officeById(user.office_id) ?? null,
-      next: nextKind(user.id),
-      today: db
-        .prepare('SELECT * FROM punches WHERE user_id = ? AND ok = 1 AND at >= ? AND at < ? ORDER BY at')
-        .all(user.id, from, to)
-        .map(punchView),
-    };
+  route('GET', /^\/api\/me$/, null, ({ user }) => (user ? { role: user.role, id: user.id, name: user.name } : { role: null }));
+  route('POST', /^\/api\/kiosk\/pin$/, OFFICE, async ({ body }) => {
+    const error = await auth.checkStaffPin(String(body.staffId ?? ''), String(body.pin ?? ''));
+    if (error) throw new HttpError(error === 'locked' ? 429 : 403, error === 'locked' ? 'locked' : 'wrong_pin');
+    return {};
+  });
+
+  // ---- records ----
+  const collection = (name) => {
+    if (!policy.COLLECTIONS.includes(name)) throw new HttpError(404, 'not_found');
+    return name;
+  };
+  const check = (col, id, data) => {
+    const wrong = policy.problem(col, id, data);
+    if (wrong) throw new HttpError(422, wrong);
+  };
+  const removeStaff = (id) => {
+    for (const table of ['pins', 'faces']) db.prepare(`DELETE FROM ${table} WHERE staff_id = ?`).run(id);
+    auth.endSessions(id);
+  };
+
+  /** PINs live apart from the staff record, hashed, and are never sent back to a browser. */
+  async function saveStaff(id, { pin, hasPin, hasFace, ...data }) {
+    check('staff', id, data);
+    const hash = pin ? (need(/^\d{6}$/.test(pin), 'bad_pin'), await hashPin(pin)) : null;
+    const mobile = digits(data.phone);
+    const signsIn = data.active !== false && (hash || auth.savedPin(id));
+    if (signsIn && mobile.length !== 10) throw new HttpError(422, 'mobile_needed');
+    if (signsIn && auth.mobileTaken(mobile, id)) throw new HttpError(409, 'mobile_taken');
+    store.set('staff', id, data);
+    if (hash) db.prepare('INSERT INTO pins VALUES (?, ?) ON CONFLICT (staff_id) DO UPDATE SET hash = excluded.hash').run(id, hash);
+    if (hash || data.active === false) auth.endSessions(id);
+  }
+
+  /** Someone editing a day from an old screen must not wipe a face punch that arrived meanwhile. */
+  function keepPunch(current, marks) {
+    return Object.fromEntries(
+      Object.entries(marks).map(([staffId, mark]) => {
+        const saved = current?.[staffId];
+        if (!isMap(mark) || saved?.src !== 'face') return [staffId, mark];
+        const kept = Object.fromEntries(['src', 'in', 'inAt', 'out', 'outAt'].filter((k) => saved[k] && !(k in mark)).map((k) => [k, saved[k]]));
+        return [staffId, { ...kept, ...mark }];
+      }),
+    );
+  }
+
+  function leaveRequestFrom(user, body) {
+    const { type, from } = body;
+    const half = body.half === true;
+    const to = half ? from : body.to || from;
+    need(policy.LEAVE_TYPES.has(type) && attendance.isDate(from) && attendance.isDate(to) && to >= from, 'invalid_record');
+    const holidays = new Set(store.list('leaveHolidays').map((h) => h.id));
+    let days = 0;
+    let count = 0;
+    for (let at = Date.parse(from); at <= Date.parse(to); at += 86400000) {
+      need(++count <= 370, 'invalid_record');
+      const day = new Date(at);
+      if (day.getUTCDay() !== 0 && !holidays.has(day.toISOString().slice(0, 10))) days++;
+    }
+    const reason = String(body.reason ?? '').trim().slice(0, 200);
+    return { employeeId: user.id, type, from, to, half, reason, days: half ? 0.5 : days, status: 'pending', appliedOn: attendance.istDate(now()), via: 'app' };
+  }
+
+  route('GET', /^\/api\/changes$/, EVERYONE, () => Object.fromEntries(policy.COLLECTIONS.map((c) => [c, store.revision(c)])));
+  route('GET', /^\/api\/db\/(\w+)$/, EVERYONE, ({ user, params, query }) => {
+    const col = collection(params[0]);
+    const month = query.get('month');
+    const docs = policy.visible(user, col, store.list(col)).filter((d) => !month || d.data.month === month);
+    if (col === 'staff') {
+      const ids = (table) => new Set(db.prepare(`SELECT staff_id FROM ${table}`).all().map((r) => r.staff_id));
+      const [pins, faces] = [ids('pins'), ids('faces')];
+      for (const d of docs) d.data = { ...d.data, hasPin: pins.has(d.id), hasFace: faces.has(d.id) };
+    }
+    return { rev: store.revision(col), docs };
+  });
+  route('POST', /^\/api\/db\/(\w+)$/, EVERYONE, async ({ user, params, body }) => {
+    const col = collection(params[0]);
+    const id = store.newId();
+    if (user.role === 'staff') {
+      if (col !== 'leaveRequests') throw new HttpError(403, 'not_allowed');
+      store.set(col, id, leaveRequestFrom(user, body));
+    } else {
+      if (!policy.canWrite(user, col)) throw new HttpError(403, 'not_allowed');
+      if (col === 'staff') await saveStaff(id, body);
+      else {
+        check(col, id, body);
+        store.set(col, id, body);
+      }
+    }
+    return { id };
+  });
+  route('PUT', /^\/api\/db\/(\w+)\/([\w-]+)$/, OFFICE, async ({ user, params: [name, id], body }) => {
+    const col = collection(name);
+    if (!policy.canWrite(user, col)) throw new HttpError(403, 'not_allowed');
+    if (col === 'staff') await saveStaff(id, body);
+    else {
+      const data = col === 'attendance' && isMap(body.marks) ? merge({}, { ...body, marks: keepPunch(store.get(col, id)?.marks, body.marks) }) : body;
+      check(col, id, data);
+      store.set(col, id, data);
+    }
+    return {};
+  });
+  route('PATCH', /^\/api\/db\/(\w+)\/([\w-]+)$/, OFFICE, ({ user, params: [name, id], body }) => {
+    const col = collection(name);
+    if (!policy.canWrite(user, col) || col === 'staff') throw new HttpError(403, 'not_allowed');
+    const current = store.get(col, id);
+    // The screens create the record themselves when they are told it is not there yet.
+    if (!current) throw new HttpError(404, 'invalid_argument');
+    const patch = col === 'attendance' && isMap(body.marks) ? { ...body, marks: keepPunch(current.marks, body.marks) } : body;
+    const next = merge(current, patch);
+    check(col, id, next);
+    store.set(col, id, next);
+    return {};
+  });
+  route('DELETE', /^\/api\/db\/(\w+)\/([\w-]+)$/, OFFICE, ({ user, params: [name, id] }) => {
+    const col = collection(name);
+    if (!policy.canWrite(user, col)) throw new HttpError(403, 'not_allowed');
+    store.remove(col, id);
+    if (col === 'staff') removeStaff(id);
+    return {};
+  });
+
+  // ---- staff documents ----
+  route('POST', /^\/api\/files$/, OFFICE, ({ file }) => {
+    const type = fileType(file);
+    if (!type) throw new HttpError(422, 'unsupported_type');
+    const id = store.newId();
+    db.prepare('INSERT INTO blobs VALUES (?, ?, ?)').run(id, type, file);
+    return { id, url: `/_blob/${id}`, sizeBytes: file.length };
+  });
+  route('DELETE', /^\/api\/files\/(\w+)$/, OFFICE, ({ params: [id] }) => {
+    db.prepare('DELETE FROM blobs WHERE id = ?').run(id);
+    return {};
   });
 
   // ---- punching: location first, then face ----
-  route('POST', /^\/api\/punch\/start$/, 'staff', ({ user, body }) => {
-    const office = readyToPunch(user);
-    limitAttempts(user.id);
-    const settings = getSettings(db);
-    const place = requireLocation(user, office, body, settings);
-    const challenge = {
-      id: crypto.randomUUID(),
-      side: settings.headTurn ? (crypto.randomInt(2) ? 'left' : 'right') : null,
-      expires: now() + CHALLENGE_MS,
-    };
-    challenges.set(user.id, challenge);
-    return { challengeId: challenge.id, turn: challenge.side, distance: place.distance, place: office.name };
+  const rowView = (p) => ({
+    id: p.id, staffId: p.staff_id, name: p.name, kind: p.kind, ok: Boolean(p.ok), reason: p.reason, at: p.at, place: p.place, address: p.address,
+    lat: p.lat, lng: p.lng, accuracy: p.accuracy, distance: p.distance, matchPercent: p.match_percent,
   });
-  route('POST', /^\/api\/punch\/finish$/, 'staff', async ({ user, body }) => {
-    const challenge = challenges.get(user.id);
-    challenges.delete(user.id);
-    if (!challenge || challenge.id !== body.challengeId || challenge.expires < now()) {
-      throw new HttpError(409, 'challenge_expired');
+
+  function record(staff, office, kind, reading, result) {
+    const has = geo.isPoint(reading);
+    const { lastInsertRowid } = db
+      .prepare(
+        `INSERT INTO punches (staff_id, name, kind, ok, reason, at, place, address, lat, lng, accuracy, distance, match_percent)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        staff.id, staff.name, kind, result.ok ? 1 : 0, result.reason ?? null, now(),
+        // Only a punch inside the radius may carry the office's name.
+        result.ok ? office.name : null, result.ok ? office.address : null,
+        has ? reading.lat : null, has ? reading.lng : null, has ? reading.accuracy ?? null : null,
+        result.distance ?? null, result.percent ?? null,
+      );
+    return rowView(db.prepare('SELECT * FROM punches WHERE id = ?').get(lastInsertRowid));
+  }
+
+  /** Staff punch for themselves. A shared check-in device, signed in by the office, punches for whoever is standing there. */
+  function punchingStaff(user, body) {
+    const staff = auth.staffUser(user.role === 'staff' ? user.id : String(body.staffId ?? ''));
+    if (!staff) throw new HttpError(404, 'not_found');
+    return staff;
+  }
+
+  function officeFor(staff) {
+    const offices = store.list('offices').map((o) => o.data);
+    const branch = staff.data.branch || '';
+    const own = offices.find((o) => o.branch === branch);
+    return own || (!branch && offices.length === 1 ? offices[0] : null);
+  }
+
+  function readyToPunch(staff) {
+    const office = officeFor(staff);
+    if (!office) throw new HttpError(409, 'no_office');
+    if (!savedFace(staff.id)) throw new HttpError(409, 'no_saved_face');
+    const last = db.prepare('SELECT at FROM punches WHERE staff_id = ? AND ok = 1 ORDER BY at DESC LIMIT 1').get(staff.id);
+    if (last && now() - last.at < REPEAT_MS) throw new HttpError(409, 'just_punched');
+    const next = attendance.nextPunch(store, staff.id, now());
+    if (!next.kind) throw new HttpError(409, 'day_complete');
+    return { office, next };
+  }
+
+  function limitAttempts(staffId) {
+    const recent = (attempts.get(staffId) || []).filter((t) => now() - t < ATTEMPT_WINDOW_MS);
+    if (recent.length >= MAX_ATTEMPTS) throw new HttpError(429, 'too_many_attempts');
+    attempts.set(staffId, [...recent, now()]);
+  }
+
+  function requireLocation(staff, office, kind, reading) {
+    const place = geo.checkLocation(reading, office, punchRules().maxAccuracy);
+    if (!place.ok) {
+      record(staff, office, kind, reading, place);
+      throw new HttpError(403, place.reason, { distance: place.distance, radius: office.radius, accuracy: reading.accuracy });
     }
-    const office = readyToPunch(user);
-    const settings = getSettings(db);
-    const place = requireLocation(user, office, body, settings);
+    return place;
+  }
+
+  route('POST', /^\/api\/punch\/start$/, EVERYONE, ({ user, body }) => {
+    const staff = punchingStaff(user, body);
+    const { office, next } = readyToPunch(staff);
+    limitAttempts(staff.id);
+    const place = requireLocation(staff, office, next.kind, body);
+    const side = punchRules().headTurn ? (crypto.randomInt(2) ? 'left' : 'right') : null;
+    const challenge = { id: crypto.randomUUID(), side, expires: now() + CHALLENGE_MS };
+    challenges.set(staff.id, challenge);
+    return { challengeId: challenge.id, turn: side, kind: next.kind, distance: place.distance, place: office.name };
+  });
+  route('POST', /^\/api\/punch\/finish$/, EVERYONE, async ({ user, body }) => {
+    const staff = punchingStaff(user, body);
+    const challenge = challenges.get(staff.id);
+    challenges.delete(staff.id);
+    if (!challenge || challenge.id !== body.challengeId || challenge.expires < now()) throw new HttpError(409, 'challenge_expired');
+    const { office, next } = readyToPunch(staff);
+    const place = requireLocation(staff, office, next.kind, body);
     const turned = challenge.side ? body.turned : null;
     if (challenge.side) need(Array.isArray(turned) && turned.length >= 1 && turned.length <= 3, 'bad_photo');
 
-    const match = await face.verify({
-      front: body.front, turned, side: challenge.side, saved: JSON.parse(user.face), minPercent: settings.matchPercent,
-    });
+    const saved = savedFace(staff.id);
+    const { matchPercent } = punchRules();
+    const match = await face.verify({ front: body.front, turned, side: challenge.side, saved: JSON.parse(saved), minPercent: matchPercent });
     if (!match.ok) {
-      record(user, office, body, { ...match, distance: place.distance });
-      throw new HttpError(403, match.reason, { matchPercent: match.percent, minPercent: settings.matchPercent });
+      record(staff, office, next.kind, body, { ...match, distance: place.distance });
+      throw new HttpError(403, match.reason, { matchPercent: match.percent, minPercent: matchPercent });
     }
     // The face check takes a moment, so look again for a punch or an admin change made meanwhile.
-    const current = staffById(user.id);
-    if (current.face !== user.face || current.office_id !== user.office_id) throw new HttpError(409, 'challenge_expired');
-    readyToPunch(current);
-    return { punch: record(user, office, body, { ...match, distance: place.distance }) };
+    const current = punchingStaff(user, body);
+    if (savedFace(staff.id) !== saved || (current.data.branch || '') !== (staff.data.branch || '')) throw new HttpError(409, 'challenge_expired');
+    const latest = readyToPunch(current).next;
+    if (latest.kind !== next.kind || latest.date !== next.date) throw new HttpError(409, 'challenge_expired');
+
+    const punch = record(staff, office, next.kind, body, { ...match, distance: place.distance });
+    const proof = { place: office.name, lat: punch.lat, lng: punch.lng, distance: Math.round(place.distance), match: Math.floor(match.percent) };
+    return { punch, ...attendance.applyPunch(store, staff.id, next, punch.at, proof) };
+  });
+  route('GET', /^\/api\/punches$/, OFFICE, ({ query }) => {
+    const date = query.get('date') || attendance.istDate(now());
+    need(attendance.isDate(date), 'invalid_record');
+    const rows = db.prepare('SELECT * FROM punches WHERE at >= ? AND at < ? ORDER BY at DESC, id DESC').all(...attendance.dayRange(date));
+    return { date, punches: rows.map(rowView) };
   });
 
-  // ---- admin ----
-  route('GET', /^\/api\/admin\/setup$/, 'admin', () => ({
-    settings: getSettings(db),
-    offices: db.prepare('SELECT * FROM offices ORDER BY name').all(),
-    staff: db
-      .prepare(
-        `SELECT id, name, mobile, office_id AS officeId, face IS NOT NULL AS hasFace
-         FROM users WHERE role = 'staff' AND active = 1 ORDER BY name`,
-      )
-      .all()
-      .map((s) => ({ ...s, hasFace: Boolean(s.hasFace) })),
-  }));
-  route('POST', /^\/api\/admin\/settings$/, 'admin', ({ body }) => {
-    need(within(body.matchPercent, 60, 99), 'bad_match_percent');
-    need(within(body.maxAccuracy, 10, 1000), 'bad_accuracy');
-    need(typeof body.headTurn === 'boolean', 'bad_request');
-    saveSettings(db, body);
+  // ---- faces and office address ----
+  const activeStaff = (id) => {
+    const staff = auth.staffUser(id);
+    if (!staff) throw new HttpError(404, 'not_found');
+    return staff;
+  };
+  route('POST', /^\/api\/faces\/([\w-]+)$/, ADMIN, async ({ body, params: [id] }) => {
+    activeStaff(id);
+    need(body.consent === true, 'consent_needed');
+    need(Array.isArray(body.photos) && body.photos.length === 3, 'bad_photo');
+    const faces = await face.readEnrolment(body.photos);
+    activeStaff(id);
+    const { matchPercent } = punchRules();
+    const twin = db.prepare('SELECT * FROM faces WHERE staff_id <> ?').all(id).find((o) =>
+      faces.some((f) => face.matchPercent(face.bestDistance(f, JSON.parse(o.data))) >= matchPercent),
+    );
+    if (twin) throw new HttpError(409, 'face_already_used', { name: store.get('staff', twin.staff_id)?.name || 'someone else' });
+    db.prepare('INSERT INTO faces VALUES (?, ?, ?) ON CONFLICT (staff_id) DO UPDATE SET data = excluded.data, consent_at = excluded.consent_at').run(id, JSON.stringify(faces), now());
+    store.touch('staff');
     return {};
   });
-  route('POST', /^\/api\/admin\/address$/, 'admin', async ({ body }) => {
+  route('DELETE', /^\/api\/faces\/([\w-]+)$/, ADMIN, ({ params: [id] }) => {
+    db.prepare('DELETE FROM faces WHERE staff_id = ?').run(id);
+    store.touch('staff');
+    return {};
+  });
+  route('POST', /^\/api\/address$/, ADMIN, async ({ body }) => {
     need(geo.isPoint(body), 'bad_location');
     try {
       return { address: await lookupAddress(body) };
@@ -208,122 +353,63 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
     }
   });
 
-  const readOffice = (body) => {
-    const name = text(body.name, 80);
-    const address = text(body.address, 400);
-    need(name, 'name_needed');
-    need(address, 'address_needed');
-    need(geo.isPoint(body), 'bad_location');
-    need(within(body.radius, 10, 5000), 'bad_radius');
-    return [name, address, body.lat, body.lng, body.radius];
-  };
-  route('POST', /^\/api\/admin\/offices$/, 'admin', ({ body }) => {
-    db.prepare('INSERT INTO offices (name, address, lat, lng, radius) VALUES (?, ?, ?, ?, ?)').run(...readOffice(body));
-    return {};
-  });
-  route('PUT', /^\/api\/admin\/offices\/(\d+)$/, 'admin', ({ body, id }) => {
-    const { changes } = db
-      .prepare('UPDATE offices SET name = ?, address = ?, lat = ?, lng = ?, radius = ? WHERE id = ?')
-      .run(...readOffice(body), id);
-    if (!changes) throw new HttpError(404, 'not_found');
-    return {};
-  });
-
-  const readStaff = (body, id) => {
-    const name = text(body.name, 80);
-    need(name, 'name_needed');
-    need(/^\d{10}$/.test(body.mobile), 'bad_mobile');
-    need(officeById(body.officeId), 'office_needed');
-    const clash = db.prepare('SELECT id FROM users WHERE mobile = ?').get(body.mobile);
-    if (clash && clash.id !== id) throw new HttpError(409, 'mobile_taken');
-    return [name, body.mobile, body.officeId];
-  };
-  const readPin = (pin) => {
-    need(/^\d{6}$/.test(pin), 'bad_pin');
-    return hashPin(pin);
-  };
-  route('POST', /^\/api\/admin\/staff$/, 'admin', async ({ body }) => {
-    const hash = await readPin(body.pin);
-    db.prepare("INSERT INTO users (role, name, mobile, office_id, pin_hash) VALUES ('staff', ?, ?, ?, ?)").run(...readStaff(body), hash);
-    return {};
-  });
-  route('PUT', /^\/api\/admin\/staff\/(\d+)$/, 'admin', async ({ body, id }) => {
-    const hash = body.pin ? await readPin(body.pin) : null;
-    staffById(id);
-    db.prepare('UPDATE users SET name = ?, mobile = ?, office_id = ? WHERE id = ?').run(...readStaff(body, id), id);
-    if (hash) {
-      db.prepare('UPDATE users SET pin_hash = ? WHERE id = ?').run(hash, id);
-      auth.endSessions(id);
+  // ---- backup ----
+  route('GET', /^\/api\/backup$/, ADMIN, () => createBackup(db, now()));
+  route('POST', /^\/api\/restore$/, ADMIN, ({ body }) => {
+    try {
+      restoreBackup(db, body);
+    } catch (err) {
+      console.error('Restore refused:', err.message);
+      throw new HttpError(422, 'bad_backup');
     }
+    challenges.clear();
+    policy.COLLECTIONS.forEach(store.touch);
     return {};
-  });
-  // Punch history stays, but the login and the face data go. The number is freed for reuse.
-  route('DELETE', /^\/api\/admin\/staff\/(\d+)$/, 'admin', ({ id }) => {
-    const user = staffById(id);
-    db.prepare("UPDATE users SET active = 0, face = NULL, face_consent_at = NULL, mobile = ? WHERE id = ?").run(`${user.mobile}#${id}`, id);
-    auth.endSessions(id);
-    return {};
-  });
-  route('POST', /^\/api\/admin\/staff\/(\d+)\/face$/, 'admin', async ({ body, id }) => {
-    staffById(id);
-    need(body.consent === true, 'consent_needed');
-    need(Array.isArray(body.photos) && body.photos.length === 3, 'bad_photo');
-    const faces = await face.readEnrolment(body.photos);
-    staffById(id);
-    const others = db.prepare('SELECT name, face FROM users WHERE face IS NOT NULL AND id <> ?').all(id);
-    const { matchPercent } = getSettings(db);
-    const twin = others.find((o) =>
-      faces.some((f) => face.matchPercent(face.bestDistance(f, JSON.parse(o.face))) >= matchPercent),
-    );
-    if (twin) throw new HttpError(409, 'face_already_used', { name: twin.name });
-    db.prepare('UPDATE users SET face = ?, face_consent_at = ? WHERE id = ?').run(JSON.stringify(faces), now(), id);
-    return {};
-  });
-  route('DELETE', /^\/api\/admin\/staff\/(\d+)\/face$/, 'admin', ({ id }) => {
-    staffById(id);
-    db.prepare('UPDATE users SET face = NULL, face_consent_at = NULL WHERE id = ?').run(id);
-    return {};
-  });
-  route('GET', /^\/api\/admin\/punches$/, 'admin', ({ query }) => {
-    const date = query.get('date') || istDate(now());
-    const rows = db
-      .prepare('SELECT p.*, u.name FROM punches p JOIN users u ON u.id = p.user_id WHERE p.at >= ? AND p.at < ? ORDER BY p.at DESC, p.id DESC')
-      .all(...istDay(date));
-    return { date, punches: rows.map((r) => ({ name: r.name, ...punchView(r) })) };
   });
 
   // ---- plumbing ----
-  async function readBody(req) {
-    if (!/^application\/json\b/.test(req.headers['content-type'] || '')) throw new HttpError(415, 'bad_request');
+  async function readBytes(req, limit) {
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > MAX_BODY) throw new HttpError(413, 'too_big');
+      if (size > limit) throw new HttpError(413, 'too_big');
       chunks.push(chunk);
     }
+    return Buffer.concat(chunks);
+  }
+
+  async function readJson(req, limit) {
+    if (!/^application\/json\b/.test(req.headers['content-type'] || '')) throw new HttpError(415, 'bad_request');
     let body;
     try {
-      body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    } catch {
-      throw new HttpError(400, 'bad_request');
+      body = JSON.parse((await readBytes(req, limit)).toString('utf8'));
+    } catch (err) {
+      throw err instanceof HttpError ? err : new HttpError(400, 'bad_request');
     }
-    need(body && typeof body === 'object' && !Array.isArray(body), 'bad_request');
+    need(isMap(body), 'bad_request');
     return body;
   }
 
   async function handleApi(req, res, url) {
-    const token = /(?:^|;\s*)punch_session=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
-    const matching = routes.map((r) => ({ ...r, m: r.pattern.exec(url.pathname) })).find((r) => r.m && r.method === req.method);
-    if (!matching) throw new HttpError(404, 'not_found');
+    const token = new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(req.headers.cookie || '')?.[1];
+    const found = routes.map((r) => ({ ...r, m: r.pattern.exec(url.pathname) })).find((r) => r.m && r.method === req.method);
+    if (!found) throw new HttpError(404, 'not_found');
     const user = auth.userFor(token);
-    if (matching.role && !user) throw new HttpError(401, 'login_needed');
-    if (matching.role && matching.role !== 'any' && user.role !== matching.role) throw new HttpError(403, 'not_allowed');
+    if (found.roles && !user) throw new HttpError(401, 'login_needed');
+    if (found.roles && !found.roles.includes(user.role)) throw new HttpError(403, 'not_allowed');
 
+    const input = {};
+    if (url.pathname === '/api/files') {
+      // A plain form on another site cannot send this type, so it cannot upload as the signed-in person.
+      if (req.headers['content-type'] !== 'application/octet-stream') throw new HttpError(415, 'bad_request');
+      input.file = await readBytes(req, MAX_FILE);
+    } else if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
+      input.body = await readJson(req, url.pathname === '/api/restore' ? MAX_RESTORE : MAX_JSON);
+    }
     const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-    const body = req.method === 'POST' || req.method === 'PUT' ? await readBody(req) : {};
-    const result = await matching.handler({
-      user, token, body, query: url.searchParams, id: matching.m[1] ? Number(matching.m[1]) : undefined,
+    const result = await found.handler({
+      ...input, user, token, query: url.searchParams, params: found.m.slice(1),
       setCookie: (value, maxAge) =>
         res.setHeader('Set-Cookie', `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`),
     });
@@ -335,17 +421,26 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
     res.end(JSON.stringify(value));
   }
 
+  function sendBlob(req, res, id) {
+    const token = new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(req.headers.cookie || '')?.[1];
+    const user = auth.userFor(token);
+    const blob = user && OFFICE.includes(user.role) && db.prepare('SELECT * FROM blobs WHERE id = ?').get(id);
+    if (!blob) throw new HttpError(404, 'not_found');
+    res.writeHead(200, { 'Content-Type': blob.type, 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline' });
+    res.end(Buffer.from(blob.data));
+  }
+
   function sendFile(req, res, url) {
     const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
     const type = TYPES[path.extname(name)];
-    if (!['GET', 'HEAD'].includes(req.method) || !type || !/^[\w.-]+$/.test(name)) throw new HttpError(404, 'not_found');
+    if (!['GET', 'HEAD'].includes(req.method) || !type || !/^(vendor\/)?[\w-][\w.-]*$/.test(name)) throw new HttpError(404, 'not_found');
     let data;
     try {
       data = fs.readFileSync(path.join(PUBLIC_DIR, name));
     } catch {
       throw new HttpError(404, 'not_found');
     }
-    res.writeHead(200, { 'Content-Type': type.startsWith('image') ? type : `${type}; charset=utf-8`, 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': name.startsWith('vendor/') ? 'public, max-age=604800' : 'no-cache' });
     res.end(req.method === 'HEAD' ? undefined : data);
   }
 
@@ -353,11 +448,16 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self)');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    );
     try {
       const url = new URL(req.url, 'http://localhost');
+      const blob = /^\/_blob\/(\w+)$/.exec(url.pathname);
       if (url.pathname === '/healthz') sendJson(res, 200, { ok: true });
       else if (url.pathname.startsWith('/api/')) await handleApi(req, res, url);
+      else if (blob) sendBlob(req, res, blob[1]);
       else sendFile(req, res, url);
     } catch (err) {
       if (err instanceof HttpError) sendJson(res, err.status, { error: err.code, ...err.extra });

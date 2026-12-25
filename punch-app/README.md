@@ -1,6 +1,6 @@
-# TDSC Punch-in app
+# TDSC HR app
 
-Staff tabhi punch kar sakte hain jab woh office ke daayre (shuru mein 50 meter) ke andar hon aur chehra kam se kam 80% mile. Har punch ke saath office ka naam, pata, latitude, longitude, doori aur face match save hota hai.
+Staff, attendance, leave, shifts, salary, payslips, payments aur reports ek hi app mein. Staff phone se punch karte hain, aur punch tabhi hota hai jab woh office ke daayre (shuru mein 50 meter) mein hon aur chehra kam se kam 80% mile. Har punch seedha attendance register mein jata hai, jisse salary banti hai.
 
 ## Chalana
 
@@ -23,13 +23,24 @@ App `http://localhost:8080` par khulega. Phone par camera aur GPS sirf HTTPS add
 
 ## Render par
 
-Repository ka `render.yaml` free plan par test ke liye hai. Free plan ka disk har restart ya 15 minute ki neend ke baad khaali ho jata hai. Asli staff ke liye paid plan lein, persistent disk jodein, aur `DATA_DIR` ko us disk ke path par set karein. App ko ek hi instance par chalayein.
+Repository ka `render.yaml` free plan par test ke liye hai. Free plan ka disk har deploy, restart ya 15 minute ki neend ke baad khaali ho jata hai. Tab tak Settings mein **Download backup** se data ki file rakhein aur **Restore from file** se wapas laayein. Asli staff ke liye paid plan lein, persistent disk jodein, aur `DATA_DIR` ko us disk ke path par set karein. App ko ek hi instance par chalayein.
 
 ## Pehli baar
 
-1. Admin login karein, **Office** mein office jodein. Office mein khade hokar "yahi location lein" dabayein.
-2. **Staff** mein naam, mobile aur 6 ank ka PIN bharein.
-3. Employee ki sahmati lekar uska chehra register karein.
+1. Admin login karein. **Settings** mein branch jodein (zaroorat ho toh), phir **Punch-in location** mein office mein khade hokar location save karein.
+2. **Staff** mein naam, mobile, 6 ank ka PIN aur salary bharein.
+3. Employee ki sahmati lekar **Register face** se chehra register karein.
+4. **Send login** se link aur PIN bhejein.
+
+## Kaun kya dekh sakta hai
+
+Yeh niyam server par lagu hote hain (`lib/policy.js`), sirf screen par nahi.
+
+| Access | Kya dikhta hai |
+| --- | --- |
+| Staff | Sirf apna record, attendance, leave aur final payslip. |
+| Manager | Sabki attendance, leave aur documents. Salary nahi. |
+| Admin | Sab kuch. |
 
 ## 80% ka matlab
 
@@ -40,8 +51,16 @@ Face library do chehron ke beech doori batati hai. 80% ko 0.5 ki doori par rakha
 - Sir ghumane ki jaanch chhapi hui photo ko rokti hai, lekin chalta hua video ya nakli camera pakadna pakka nahi hai.
 - Nakli GPS app browser se pakadna mumkin nahi hai.
 - Building ke andar GPS 50 meter se zyada galat ho sakta hai.
-- Photo save nahi hoti. Chehre ke number database mein bina encryption ke rehte hain, isliye `DATA_DIR` aur uske backup ko surakshit rakhein.
+- Punch ki photo save nahi hoti. Chehre ke number database mein bina encryption ke rehte hain, isliye `DATA_DIR` aur uske backup ko surakshit rakhein.
 - Login mobile aur PIN se hai. SMS OTP abhi nahi hai.
+- Backup file mein salary aur chehre ka data hota hai. Use kisi ko na bhejein.
+
+## Code
+
+- `server.js`, `lib/`: server, permissions, face match, punch ke niyam.
+- `public/hr-*.js`, `hr.css`: HR screens. `lib/attendance.js` mein shift aur late ke niyam `hr-extras.js` ke barabar rakhein.
+- `public/punch.js`, `device.js`: camera, GPS, punch log, location settings.
+- `public/vendor/`: qrcode-generator, SheetJS, jsPDF, jsPDF-AutoTable aur Schibsted Grotesk font, unke apne license ke saath.
 
 ## Test
 

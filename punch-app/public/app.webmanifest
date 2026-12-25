@@ -1,9 +1,9 @@
 {
-  "name": "TDSC Punch-in",
-  "short_name": "TDSC Punch",
+  "name": "TDSC staff and attendance",
+  "short_name": "TDSC HR",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#007a4e",
+  "theme_color": "#00a86b",
   "icons": [{ "src": "logo.png", "sizes": "265x250", "type": "image/png" }]
 }

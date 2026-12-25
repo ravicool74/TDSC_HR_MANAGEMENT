@@ -4,42 +4,27 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
-const DEFAULT_SETTINGS = { matchPercent: 80, maxAccuracy: 100, headTurn: true };
-
 function openDatabase(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(`
     PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
-    CREATE TABLE IF NOT EXISTS offices (
-      id INTEGER PRIMARY KEY,
-      name TEXT NOT NULL,
-      address TEXT NOT NULL,
-      lat REAL NOT NULL,
-      lng REAL NOT NULL,
-      radius REAL NOT NULL
+    CREATE TABLE IF NOT EXISTS docs (
+      col TEXT NOT NULL,
+      id TEXT NOT NULL,
+      data TEXT NOT NULL,
+      PRIMARY KEY (col, id)
     );
-    CREATE TABLE IF NOT EXISTS users (
-      id INTEGER PRIMARY KEY,
-      role TEXT NOT NULL CHECK (role IN ('admin', 'staff')),
-      name TEXT NOT NULL,
-      mobile TEXT NOT NULL UNIQUE,
-      pin_hash TEXT NOT NULL,
-      office_id INTEGER REFERENCES offices(id),
-      active INTEGER NOT NULL DEFAULT 1,
-      face TEXT,
-      face_consent_at INTEGER
-    );
-    CREATE TABLE IF NOT EXISTS sessions (
-      token_hash TEXT PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id),
-      expires_at INTEGER NOT NULL
-    );
+    CREATE TABLE IF NOT EXISTS pins (staff_id TEXT PRIMARY KEY, hash TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS faces (staff_id TEXT PRIMARY KEY, data TEXT NOT NULL, consent_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS admin (id INTEGER PRIMARY KEY CHECK (id = 1), mobile TEXT NOT NULL, hash TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS blobs (id TEXT PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS punches (
       id INTEGER PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id),
-      kind TEXT NOT NULL CHECK (kind IN ('in', 'out')),
+      staff_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL,
       ok INTEGER NOT NULL,
       reason TEXT,
       at INTEGER NOT NULL,
@@ -52,22 +37,22 @@ function openDatabase(file) {
       match_percent REAL
     );
     CREATE INDEX IF NOT EXISTS punches_by_time ON punches (at);
-    CREATE INDEX IF NOT EXISTS punches_by_user ON punches (user_id, at);
-    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS punches_by_staff ON punches (staff_id, at);
   `);
   return db;
 }
 
-function getSettings(db) {
-  const saved = db.prepare('SELECT key, value FROM settings').all();
-  return { ...DEFAULT_SETTINGS, ...Object.fromEntries(saved.map((r) => [r.key, JSON.parse(r.value)])) };
-}
-
-function saveSettings(db, values) {
-  const put = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value');
-  for (const key of Object.keys(DEFAULT_SETTINGS)) {
-    if (key in values) put.run(key, JSON.stringify(values[key]));
+/** Runs `work` so that either all of its writes are kept or none are. */
+function transaction(db, work) {
+  db.exec('BEGIN');
+  try {
+    const result = work();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
   }
 }
 
-module.exports = { openDatabase, getSettings, saveSettings };
+module.exports = { openDatabase, transaction };

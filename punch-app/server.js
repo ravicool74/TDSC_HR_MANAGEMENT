@@ -7,11 +7,11 @@ const { openDatabase } = require('./lib/db');
 const face = require('./lib/face');
 
 async function main() {
-  const db = openDatabase(path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'punch.db'));
+  const db = openDatabase(path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'hr.db'));
   await ensureAdmin(db, { mobile: process.env.ADMIN_MOBILE, pin: process.env.ADMIN_PIN });
   await face.load();
   const port = Number(process.env.PORT) || 8080;
-  createApp({ db }).listen(port, () => console.log(`Punch app is running on port ${port}`));
+  createApp({ db }).listen(port, () => console.log(`TDSC HR app is running on port ${port}`));
 }
 
 main().catch((err) => {
