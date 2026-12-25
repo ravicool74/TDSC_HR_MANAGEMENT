@@ -1,0 +1,9 @@
+{
+  "name": "TDSC Punch-in",
+  "short_name": "TDSC Punch",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#007a4e",
+  "icons": [{ "src": "logo.png", "sizes": "265x250", "type": "image/png" }]
+}
