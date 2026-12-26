@@ -39,11 +39,11 @@ function start(){
   sub('leaveHolidays',ds=>{hol.clear();for(const d of ds)hol.set(d.id,d.data())});
   T.watchMonth(todayStr().slice(0,7));
 }
-const isOff=d=>parse(d).getDay()===0||hol.has(d);
-function datesIn(from,to){
+const isOff=(d,emp)=>window.tdscX.isWeekOff(emp,d)||hol.has(d);
+function datesIn(from,to,emp){
   const out=[];if(!from||!to||to<from)return out;
   const d=parse(from);
-  for(let i=0;i<370;i++){const s=ymd(d);if(s>to)break;if(!isOff(s))out.push(s);d.setDate(d.getDate()+1)}
+  for(let i=0;i<370;i++){const s=ymd(d);if(s>to)break;if(!isOff(s,emp))out.push(s);d.setDate(d.getDate()+1)}
   return out;
 }
 function quota(emp,c,y){
@@ -62,7 +62,7 @@ function used(emp,c,y,skip){
 const total=(emp,c,y)=>quota(emp,c,y)+openBal(emp,c,y);
 const remaining=(emp,c,y,skip)=>total(emp,c,y)-used(emp,c,y,skip);
 function makePlan(r){
-  const ds=r.half?datesIn(r.from,r.from):datesIn(r.from,r.to),f=r.half?0.5:1,t=typeOf(r.type);
+  const ds=datesIn(r.from,r.half?r.from:r.to,r.employeeId),f=r.half?0.5:1,t=typeOf(r.type);
   let left=t.paid?Math.max(0,remaining(r.employeeId,r.type,+r.from.slice(0,4),r.id)):0;
   return ds.map(d=>{let lt='LWP';if(t.paid&&left>=f){lt=r.type;left-=f}return{d,lt}});
 }
@@ -73,7 +73,13 @@ function overlaps(emp,from,to,skip){return [...reqs.values()].find(r=>r.id!==ski
 async function approve(id,note){
   const r=reqs.get(id);if(!r||r.status!=='pending')return;
   const plan=makePlan(r);if(!plan.length){msg('That request has no working days in it, so there is nothing to approve.');return}
-  const d=planDays(plan,r.half);
+  const d=planDays(plan,r.half),me=window.tdscX.auth,rule=T.staff.get(r.employeeId)?.approval||'any';
+  if(me.role!=='admin'&&rule==='admin'){msg('Only an admin can approve leave for '+empName(r.employeeId)+'.');return}
+  if(me.role!=='admin'&&rule==='two'){
+    try{await db.doc('leaveRequests/'+id).update({firstOk:{by:me.name,on:todayStr()}});msg('Your approval is saved. An admin gives the final approval.')}
+    catch(e){msg('Could not save ('+(e?.code||'error')+'). Please try again.')}
+    return;
+  }
   try{await db.doc('leaveRequests/'+id).update({status:'approved',plan,paidDays:d.paid,unpaidDays:d.unpaid,decidedOn:todayStr(),note:note||''})}
   catch(e){msg('Could not approve ('+(e?.code||'error')+'). Please try again.');return}
   for(const p of plan)T.writeMarks(p.d,{[r.employeeId]:{s:'L',lt:p.lt,half:!!r.half,req:id}});
@@ -102,16 +108,16 @@ function checkReq(r){
   if(!r.from)return'Pick the first day of leave.';
   if(r.to<r.from)return'The last day is before the first day.';
   if(r.from.slice(0,4)!==r.to.slice(0,4))return'Split leave that crosses into a new year into two requests, one for each year.';
-  if(!datesIn(r.from,r.half?r.from:r.to).length)return'Those dates are all Sundays or holidays, so no leave is needed.';
+  if(!datesIn(r.from,r.half?r.from:r.to,r.employeeId).length)return'Those dates are all weekly offs or holidays, so no leave is needed.';
   return'';
 }
 function preview(){
   if(!T)return;
   const r=formReq();if(!r.employeeId||!r.from){$('laPrev').textContent='Pick an employee and dates to see the day count and balance.';return}
   const err=checkReq(r);if(err){$('laPrev').innerHTML=`<span class="warn">${esc(err)}</span>`;return}
-  const ds=datesIn(r.from,r.to),all=r.half?0.5:ds.length,skipped=Math.round((parse(r.to)-parse(r.from))/864e5)+1-ds.length;
+  const ds=datesIn(r.from,r.to,r.employeeId),all=r.half?0.5:ds.length,skipped=Math.round((parse(r.to)-parse(r.from))/864e5)+1-ds.length;
   const t=typeOf(r.type),y=+r.from.slice(0,4);
-  let h=`<b>${esc(dn(all))}</b> of ${esc(t.name)}${skipped&&!r.half?` (${esc(dn(skipped))} of Sundays or holidays not counted)`:''}.`;
+  let h=`<b>${esc(dn(all))}</b> of ${esc(t.name)}${skipped&&!r.half?` (${esc(dn(skipped))} of weekly offs or holidays not counted)`:''}.`;
   if(t.paid){const left=remaining(r.employeeId,r.type,y);h+=` ${esc(r.type)} left for ${y}: <b>${left}</b> of ${total(r.employeeId,r.type,y)}.`;if(all>left)h+=` <span class="warn">${esc(dn(all-Math.max(0,left)))} would be unpaid (LWP) if approved.</span>`}
   else h+=' Unpaid: these days are cut from salary.';
   const ov=overlaps(r.employeeId,r.from,r.to);if(ov)h+=` <span class="warn">This overlaps another ${esc(STATUS[ov.status].toLowerCase())} request (${esc(nice(ov.from))} to ${esc(nice(ov.to))}).</span>`;
@@ -120,7 +126,7 @@ function preview(){
 async function saveReq(andApprove){
   if(!db){msg('Saving is not available in this view.');return}
   const r=formReq(),err=checkReq(r);if(err){preview();return}
-  const ds=datesIn(r.from,r.to);
+  const ds=datesIn(r.from,r.to,r.employeeId);
   const rec={...r,days:r.half?0.5:ds.length,status:'pending',appliedOn:todayStr()};
   $('laSave').disabled=$('laApprove').disabled=true;
   try{
@@ -183,7 +189,7 @@ function drawReq(){
     const acts=r.status==='pending'?`<button class="btn em" type="button" data-lvact="approve" data-id="${esc(r.id)}">Approve</button><button class="btn danger" type="button" data-lvact="reject" data-id="${esc(r.id)}">Reject</button>`
       :r.status==='approved'?`<button class="btn" type="button" data-lvact="cancel" data-id="${esc(r.id)}">Cancel leave</button>`
       :`<button class="btn" type="button" data-lvact="delete" data-id="${esc(r.id)}">Delete</button>`;
-    return `<div class="emp lvrow"><div class="who"><b>${esc(empName(r.employeeId))}</b><span>${esc(t.name)} (${esc(r.type)}) · ${esc(dates)} · ${esc(dn(days))}</span>${r.reason?`<span>Reason: ${esc(r.reason)}</span>`:''}${r.note?`<span>Note: ${esc(r.note)}</span>`:''}${info}</div><div class="row"><span class="tag" data-st="${esc(r.status)}">${esc(STATUS[r.status]||r.status)}</span>${acts}</div></div>`;
+    return `<div class="emp lvrow"><div class="who"><b>${esc(empName(r.employeeId))}</b><span>${esc(t.name)} (${esc(r.type)}) · ${esc(dates)} · ${esc(dn(days))}</span>${r.reason?`<span>Reason: ${esc(r.reason)}</span>`:''}${r.note?`<span>Note: ${esc(r.note)}</span>`:''}${r.firstOk&&r.status==='pending'?`<span>First approval by ${esc(r.firstOk.by)}. An admin's approval is needed.</span>`:''}${info}</div><div class="row"><span class="tag" data-st="${esc(r.status)}">${esc(STATUS[r.status]||r.status)}</span>${acts}</div></div>`;
   }).join('')+'</div>';
 }
 function drawBal(){

@@ -84,8 +84,12 @@ const HEADS=[
 ];
 /* Personal, bank and PF details kept on the staff record. The test says what a filled-in value must look like. */
 const INFO=[
-  ['father','Father or husband name'],['dob','Date of birth'],['gender','Gender'],['email','Email',/^\S+@\S+\.\S+$/],['address','Address'],['emergency','Emergency contact'],
-  ['pan','PAN number',/^[A-Z]{5}\d{4}[A-Z]$/],['uan','UAN number',/^\d{12}$/],['esicNo','ESIC number',/^\d{10}(\d{7})?$/],['bank','Bank name'],['account','Bank account number',/^\d{6,18}$/],['ifsc','IFSC code',/^[A-Z]{4}0[A-Z0-9]{6}$/],
+  ['father','Father or husband name'],['dob','Date of birth'],['gender','Gender'],['email','Email',/^\S+@\S+\.\S+$/],['address','Address'],['emergency','Emergency contact mobile'],
+  ['marital','Marital status'],['blood','Blood group'],['emName','Emergency contact name'],['emRel','Emergency contact relationship'],['emAddr','Emergency contact address'],['permAddress','Permanent address'],
+  ['empType','Employee type'],['officialEmail','Official email',/^\S+@\S+\.\S+$/],['leaveDate','Date of leaving'],
+  // Only the last 4 digits: the full Aadhaar number should not sit in an app like this.
+  ['aadhaar4','Aadhaar (last 4 digits)',/^\d{4}$/],['dl','Driving licence'],['voter','Voter ID'],
+  ['pan','PAN number',/^[A-Z]{5}\d{4}[A-Z]$/],['uan','UAN number',/^\d{12}$/],['esicNo','ESIC number',/^\d{10}(\d{7})?$/],['pfNo','PF account number'],['holder','Account holder name'],['upi','UPI ID'],['bank','Bank name'],['account','Bank account number',/^\d{6,18}$/],['ifsc','IFSC code',/^[A-Z]{4}0[A-Z0-9]{6}$/],
 ];
 const NUMBERS={basic:'Basic Salary',special:'Special Pay',conv:'Conveyance Allowance',incentive:'Incentive',arrear:'Arrear Pay',advOpen:'Old Advance Balance',advance:'Advance Given in Month',advPaid:'Advance Payment',deposit:'Security Deposit',recover:'Advance Recovery',
   P:'Present',A:'Absent',H:'Half Day',PL:'Paid Leave',UL:'Unpaid Leave',WO:'Week Off',HL:'Holiday'};

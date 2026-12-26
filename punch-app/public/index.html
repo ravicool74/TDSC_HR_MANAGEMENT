@@ -27,6 +27,10 @@
     <button data-view="shifts">Shifts</button>
     <button data-view="payments">Payments</button>
     <button data-view="reports">Reports</button>
+    <button data-view="expenses">Expenses</button>
+    <button data-view="visits">Client visits</button>
+    <button data-view="news">Announcements</button>
+    <button data-view="users">Permissions</button>
     <button data-view="settings">Settings</button>
   </nav>
 </div></header>
@@ -53,11 +57,23 @@
       <button class="btn pri" type="submit" style="width:100%;min-height:52px;font-size:18px">Sign in</button>
       <p class="note" id="lgWait">Loading staff records…</p>
     </form>
+    <form id="jnForm" class="lg" autocomplete="off" hidden>
+      <img src="logo.png" alt="TDSC logo">
+      <h2 id="jnTitle">Join TDSC</h2>
+      <label>Full name<input name="name" required maxlength="80"></label>
+      <label>Mobile number<input name="phone" type="tel" inputmode="numeric" maxlength="14" required></label>
+      <label>Designation (optional)<input name="role" maxlength="60"></label>
+      <label>Email (optional)<input name="email" type="email" maxlength="80"></label>
+      <p class="warn" id="jnErr" role="alert"></p>
+      <button class="btn pri" type="submit" id="jnSend">Send request</button>
+      <p><a href="/">I already have a PIN</a></p>
+    </form>
   </section>
 
   <!-- Staff's own screen -->
   <section id="view-me" hidden>
     <div id="meMsg" class="xmsg" role="status"></div>
+    <div id="meNews"></div>
     <div id="meBody"></div>
     <form id="meLv" class="box" autocomplete="off">
       <h3>Ask for leave</h3>
@@ -72,6 +88,33 @@
     </form>
     <h3>My leave requests</h3>
     <div id="meReqs"></div>
+    <details class="dt" id="mvBox"><summary>Client meetings and trips</summary>
+    <div id="mvMsg" class="xmsg" role="status"></div>
+    <form id="mvStart" class="box" autocomplete="off">
+      <div class="grid">
+        <label>What is it<select id="mvKind"><option value="meeting">Meeting</option><option value="trip">Trip</option></select></label>
+        <label>Client or place<input id="mvTitle" required maxlength="120"></label>
+        <label>Client's phone (optional)<input id="mvPhone" type="tel" maxlength="20"></label>
+        <label>Purpose (optional)<input id="mvPurpose" maxlength="200"></label>
+      </div>
+      <p class="note">Your location is saved once when you start and once when you end.</p>
+      <button class="btn pri" type="submit">Start</button>
+    </form>
+    <form id="mvEnd" class="box" autocomplete="off" hidden>
+      <p><b id="mvOpen"></b></p>
+      <div class="grid"><label id="mvKmL">Km travelled (optional)<input id="mvKm" type="number" min="0" max="5000" step="0.1"></label><label>What happened (optional)<input id="mvNotes" maxlength="500"></label></div>
+      <button class="btn pri" type="submit">End</button>
+    </form>
+    <div id="mvList"></div>
+    </details>
+    <details class="dt"><summary>Expense claims</summary>
+    <div id="mxMsg" class="xmsg" role="status"></div>
+    <form id="mxForm" class="box" autocomplete="off">
+      <div class="grid"><label>Date<input type="date" id="mxDate" required></label><label>For<select id="mxKind"></select></label><label>Amount (₹)<input id="mxAmt" type="number" min="1" step="0.01" required inputmode="decimal"></label><label>Note<input id="mxNote" maxlength="200"></label></div>
+      <button class="btn pri" type="submit">Send claim</button>
+    </form>
+    <div id="mxList"></div>
+    </details>
   </section>
 
   <!-- Home -->
@@ -86,6 +129,7 @@
     </div>
     <div class="hm-acts" id="hActs"></div>
     <div id="hReq"></div>
+    <div id="hAlerts"></div>
     <div class="hm-search">
       <input type="search" id="hSearch" placeholder="Search staff by name, ID or role" aria-label="Search staff">
       <select id="hSort" aria-label="Show"><option value="">Everyone</option><option value="in">Punched in</option><option value="out">Punched out</option><option value="none">Not punched in</option></select>
@@ -107,6 +151,7 @@
         <button type="button" data-pstab="att" role="tab">Attendance</button>
         <button type="button" data-pstab="sal" role="tab">Salary</button>
         <button type="button" data-pstab="notes" role="tab">Notes</button>
+        <button type="button" data-pstab="det" role="tab">Details</button>
       </div>
     </div>
     <div class="ps-for">
@@ -188,7 +233,7 @@
         <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="fEsi"> ESI deducted</label>
         <label class="chk" id="fPtL" style="align-self:end;min-height:44px"><input type="checkbox" id="fPt"> Professional tax deducted</label>
         <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="fActive" checked> Currently working</label>
-        <label>App access<select id="fAccess"><option value="staff">Staff: own punch in, leave and payslips</option><option value="manager">Manager: attendance and leave approval</option><option value="admin">Admin: everything</option></select></label>
+        <label>App access<select id="fAccess"><option value="staff">Staff: own punch in, leave and payslips</option><option value="marker">Attendance manager: marks attendance only</option><option value="manager">Attendance and leave manager: every branch, no salary</option><option value="branch">Branch admin: attendance and leave for their own branch, no salary</option><option value="accountant">Chartered accountant: sees salary and reports, changes nothing</option><option value="admin">Admin: everything</option></select></label>
         <div class="bd-row" id="fBd"><p class="note"><b>Salary breakup (optional, monthly ₹).</b> Leave empty to show one "Monthly salary" line. Anything left over shows as balance allowance. PF is worked out on Basic plus DA.</p>
           <label>Basic<input id="bBasic" type="number" min="0" step="1" inputmode="numeric"></label>
           <label>DA<input id="bDa" type="number" min="0" step="1" inputmode="numeric"></label>
@@ -424,6 +469,17 @@
       </div>
       <div class="row"><button class="btn" type="button" id="rpPdf">Staff attendance reports (PDF)</button><button class="btn em" type="button" id="rpXlsx">Download Excel report</button></div>
     </div>
+    <div class="box">
+      <h3>All reports</h3>
+      <div class="setg">
+        <label>Report<select id="rlPick"></select></label>
+        <label>Department<select id="rlDept"></select></label>
+        <label id="rlDayL" hidden>Date<input type="date" id="rlDay"></label>
+      </div>
+      <p class="note" id="rlNote" role="status"></p>
+      <div class="row"><button class="btn em" type="button" id="rlXlsx">Download Excel</button><button class="btn" type="button" id="rlCsv">Download CSV</button><button class="btn" type="button" id="rlSlips" hidden>Download pay slips</button></div>
+      <div id="rlTable"></div>
+    </div>
     <h2 id="rpTitle" style="margin-bottom:14px"></h2>
     <div class="sum" id="rpSum"></div>
     <h3>Attendance each day</h3>
@@ -432,9 +488,61 @@
     <div id="rpTable"></div>
   </section>
 
+  <!-- Announcements -->
+  <section id="view-news" hidden>
+    <div id="nwMsg" class="xmsg" role="status"></div>
+    <form id="nwForm" class="box" autocomplete="off">
+      <h3>New announcement</h3>
+      <div class="grid"><label>Title<input id="nwTitle" required maxlength="120"></label><label>For<select id="nwBranch"></select></label><label style="grid-column:1/-1">Message<textarea id="nwText" required maxlength="3000"></textarea></label></div>
+      <button class="btn pri" type="submit">Post</button>
+    </form>
+    <div id="nwList"></div>
+  </section>
+
+  <!-- Expense claims -->
+  <section id="view-expenses" hidden>
+    <div id="exMsg" class="xmsg" role="status"></div>
+    <form id="exForm" class="box" autocomplete="off">
+      <h3>Add an expense for someone</h3>
+      <div class="grid"><label>Staff<select id="exEmp" required></select></label><label>Date<input type="date" id="exDate" required></label><label>For<select id="exKind"></select></label><label>Amount (₹)<input id="exAmt" type="number" min="1" step="0.01" required inputmode="decimal"></label><label>Note<input id="exNote" maxlength="200"></label></div>
+      <button class="btn pri" type="submit">Save</button>
+    </form>
+    <div class="bar"><h2>Expense claims</h2><div class="row"><select id="exShow" aria-label="Show"><option value="">All</option><option value="pending">Waiting</option><option value="approved">Approved, not paid</option><option value="paid">Paid</option><option value="rejected">Rejected</option></select><label class="wdl">Pay by <select id="exMode"><option>Cash</option><option>Bank transfer</option><option>UPI</option><option>Cheque</option></select></label></div></div>
+    <div id="exList"></div>
+    <p class="note">Marking a claim paid also saves it in Payments. It does not change anyone's salary.</p>
+  </section>
+
+  <!-- Client meetings and trips -->
+  <section id="view-visits" hidden>
+    <div class="bar"><h2>Client meetings and trips</h2><div class="row"><select id="viEmp" aria-label="Staff"></select><input type="month" id="viMonth" aria-label="Month"></div></div>
+    <div id="viList"></div>
+  </section>
+
+  <!-- Users and permissions -->
+  <section id="view-users" hidden>
+    <div id="usMsg" class="xmsg" role="status"></div>
+    <h2>Admins and accountants</h2>
+    <div id="usOffice"></div>
+    <form id="usForm" class="box" autocomplete="off" style="margin-top:16px">
+      <h3>Add an admin or accountant who is not on your staff</h3>
+      <div class="grid"><label>Name<input name="name" required maxlength="80"></label><label>Mobile number<input name="phone" type="tel" inputmode="numeric" maxlength="14" required></label><label>Email (optional)<input name="email" type="email" maxlength="80"></label><label>6-digit PIN<input name="pin" inputmode="numeric" maxlength="6" required></label><label>Permission<select name="access"><option value="admin">Admin</option><option value="accountant">Chartered accountant</option></select></label></div>
+      <button class="btn pri" type="submit">Add</button>
+    </form>
+    <div class="bar"><h2>Employees and managers</h2><div class="row"><select id="usRole" aria-label="Show permission"></select><input type="search" id="usSearch" placeholder="Search staff" aria-label="Search staff"></div></div>
+    <div id="usList"></div>
+    <h3>What each permission allows</h3>
+    <ul id="usHelp"></ul>
+  </section>
+
   <!-- Settings -->
   <section id="view-settings" hidden>
     <div id="stMsg" class="xmsg" role="status"></div>
+    <div class="setmenu" id="setMenu">
+      <button type="button" data-jump="stForm">Company and branches</button><button type="button" data-goto="users">Users and permissions</button><button type="button" data-jump="setCustom">Custom fields</button>
+      <button type="button" data-goto="shifts">Shifts</button><button type="button" data-jump="setBreaks">Breaks</button><button type="button" data-jump="setAuto">Automatic attendance</button>
+      <button type="button" data-jump="hostSettings">Location, face and device</button><button type="button" data-goto="checkin">Attendance kiosk</button><button type="button" data-jump="setPay">Overtime and fines</button>
+      <button type="button" data-jump="setJoin">Invite link</button><button type="button" data-jump="setHol">Holidays</button><button type="button" data-goto="reports">Reports</button>
+    </div>
     <form id="stForm" autocomplete="off">
     <div class="box">
       <h3>Company details</h3>
@@ -451,12 +559,24 @@
       <div class="brs" id="stBrs"></div>
       <div class="row"><input id="stBrNew" placeholder="Branch name" maxlength="40" aria-label="New branch name"><button class="btn" type="button" id="stBrAdd">Add branch</button></div>
     </div>
-    <div class="box">
+    <div class="box" id="setAuto">
+      <h3>Automatic attendance</h3>
+      <div class="setg">
+        <label class="chk"><input type="checkbox" id="st_autoPresent"> Mark everyone present at the start of the day</label>
+        <label>Half day if late by (minutes, 0 for never)<input id="st_halfLate" type="number" min="0" step="5"></label>
+        <label>Hours needed for a half day (0 for no rule)<input id="st_halfHours" type="number" min="0" step="0.5"></label>
+        <label>Hours needed for a full day (0 for no rule)<input id="st_fullHours" type="number" min="0" step="0.5"></label>
+      </div>
+      <p class="note">With hours set, a day shorter than a half day counts as absent, and one shorter than a full day as a half day. Week offs and holidays are never marked present. Each person can have their own rules in Details.</p>
+    </div>
+    <div class="box" id="setPay">
       <h3>Overtime</h3>
       <div class="setg">
         <label class="chk"><input type="checkbox" id="st_otOn"> Pay overtime</label>
         <label>Overtime rate (× normal hourly pay)<input id="st_otMult" type="number" min="0" step="0.25"></label>
         <label>Count overtime after (minutes beyond shift)<input id="st_otMin" type="number" min="0" step="5"></label>
+        <label>Extra for working on a week off (× day pay)<input id="st_otWeekOff" type="number" min="0" step="0.25"></label>
+        <label>Extra for working on a holiday (× day pay)<input id="st_otHoliday" type="number" min="0" step="0.25"></label>
       </div>
       <p class="note">Normal hourly pay is the day's pay divided by the shift hours. Overtime comes from punch-out times.</p>
     </div>
@@ -469,6 +589,7 @@
         <label>Fine per late day (₹)<input id="st_lateFineDay" type="number" min="0" step="1"></label>
         <label>Fine per late minute (₹)<input id="st_lateFineMin" type="number" min="0" step="0.5"></label>
         <label>Grace for leaving early (minutes)<input id="st_earlyGrace" type="number" min="0" step="1"></label>
+        <label>Free early-leaving days a month<input id="st_earlyFree" type="number" min="0" step="1"></label>
         <label>Fine per early day (₹)<input id="st_earlyFineDay" type="number" min="0" step="1"></label>
         <label>Fine per early minute (₹)<input id="st_earlyFineMin" type="number" min="0" step="0.5"></label>
       </div>
@@ -501,12 +622,15 @@
         <label>ESI applies up to monthly pay (₹)<input id="st_esiLimit" type="number" min="0" step="1"></label>
         <label>Professional tax a month (₹)<input id="st_ptAmt" type="number" min="0" step="1"></label>
         <label>Professional tax from monthly pay of (₹)<input id="st_ptMin" type="number" min="0" step="1"></label>
+        <label>Labour welfare fund, employee (₹ a month)<input id="st_lwfEe" type="number" min="0" step="0.5"></label>
+        <label>Labour welfare fund, employer (₹ a month)<input id="st_lwfEr" type="number" min="0" step="0.5"></label>
       </div>
     </div>
     <div class="row" style="margin-bottom:28px"><button class="btn pri" type="submit" id="stSave">Save settings</button><span class="note" id="stSaved"></span></div>
     </form>
     <div id="hostSettings"></div>
-    <div class="box">
+    <div id="moreSettings"></div>
+    <div class="box" id="setHol">
       <h3>Holiday calendar</h3>
       <p class="note" style="margin-top:0">Holidays show on the attendance screens, are skipped when counting leave, and are paid. These are the same holidays as in Leave rules.</p>
       <div class="row" style="margin-bottom:12px">
@@ -527,7 +651,7 @@
     <summary class="note" style="cursor:pointer;min-height:44px">Rules this app assumes (please confirm)</summary>
     <ul class="note">
       <li>Statuses: Present, Absent, Half day, Late (counts as present), Leave (CL, SL, PL or LWP, full or half day), Weekly off, Holiday (paid).</li>
-      <li>Sunday is shaded as the weekly off day but is not marked automatically.</li>
+      <li>Sunday is the weekly off unless a person has their own week in Details. Weekly offs are not marked automatically.</li>
       <li>Paid days estimate = present + late + half of each half day + paid leave (CL, SL, PL) + weekly offs + days not yet marked. LWP and absent are unpaid. Mark every day so the numbers are right.</li>
       <li>Salary is shown in Indian rupees. Staff IDs default to TDSC-001, TDSC-002 and so on.</li>
     </ul>
@@ -543,5 +667,6 @@
 <script src="hr-salary.js"></script>
 <script src="hr-leave.js"></script>
 <script src="hr-extras.js"></script>
+<script src="hr-more.js"></script>
 </body>
 </html>

@@ -46,9 +46,21 @@ Yeh niyam server par lagu hote hain (`lib/policy.js`), sirf screen par nahi.
 
 | Access | Kya dikhta hai |
 | --- | --- |
-| Staff | Sirf apna record, attendance, leave aur final payslip. |
-| Manager | Sabki attendance, leave aur documents. Salary nahi. |
+| Employee | Sirf apna record, attendance, leave, expense, client visit aur final payslip. |
+| Attendance manager | Sabki attendance lagana. Leave manzoori aur salary nahi. |
+| Attendance and leave manager | Har branch ki attendance, leave aur documents. Salary nahi. |
+| Branch admin | Upar wala kaam, sirf apni branch ke liye. |
+| Chartered accountant | Salary, payments, expenses aur reports dekhna. Kuch badal nahi sakta. |
 | Admin | Sab kuch. |
+
+## Staff ki details aur niyam
+
+Kisi staff ko kholkar **Details** mein photo, personal, bank, week off, attendance ka tarika, jurmana, overtime aur fixed allowance alag-alag set hote hain. Khaali khaana **Settings** ka niyam leta hai. Fixed allowance, jurmana aur overtime salary sheet wale staff par nahi lagte, kyunki unki salary Excel ke formule se banti hai.
+
+- **Attendance ka tarika:** chehra, location, office ka QR code, ya kahin se bhi (location save hoti hai). QR poster **Settings** ke **Punch-in location** se download hota hai.
+- **Ek hi phone:** Settings mein chalu karne par naye phone se punch admin ki manzoori ke baad hi hota hai.
+- **Invite link:** link se aayi request Home par dikhti hai. Admin ke jodne tak koi staff nahi banta.
+- **Reports:** PF aur ESI ke ank challan bharne ke liye hain. Yeh EPFO ya ESIC ki upload file nahi hai.
 
 ## 80% ka matlab
 
@@ -60,6 +72,9 @@ Face library do chehron ke beech doori batati hai. 80% ko 0.5 ki doori par rakha
 - Nakli GPS app browser se pakadna mumkin nahi hai.
 - Building ke andar GPS 50 meter se zyada galat ho sakta hai.
 - Punch ki photo save nahi hoti. Chehre ke number database mein bina encryption ke rehte hain, isliye `DATA_DIR` aur uske backup ko surakshit rakhein.
+- Location sirf punch, meeting aur trip ke waqt save hoti hai. App lagatar kisi ka peecha nahi karta.
+- Aadhaar, PAN aur bank ki online jaanch nahi hoti. Admin khud dekhkar tick karta hai. Aadhaar ke sirf aakhri 4 ank rakhe jaate hain.
+- Announcement app kholne par dikhta hai, phone par notification nahi aata.
 - Login mobile aur PIN se hai. SMS OTP abhi nahi hai.
 - Backup file mein salary aur chehre ka data hota hai. Use kisi ko na bhejein.
 
@@ -68,8 +83,9 @@ Face library do chehron ke beech doori batati hai. 80% ko 0.5 ki doori par rakha
 - `server.js`, `lib/`: server, permissions, face match, punch ke niyam.
 - `public/hr-*.js`, `hr.css`: HR screens. `lib/attendance.js` mein shift aur late ke niyam `hr-extras.js` ke barabar rakhein.
 - `public/hr-paysheet.js`: salary sheet ke formule, Excel layout aur upload ki file padhna.
+- `public/hr-more.js`: staff ki details, permissions, announcements, expenses, client visits, reports ki list, invite link.
 - `public/punch.js`, `device.js`: camera, GPS, punch log, location settings.
-- `public/vendor/`: qrcode-generator, SheetJS, jsPDF, jsPDF-AutoTable aur Schibsted Grotesk font, unke apne license ke saath.
+- `public/vendor/`: qrcode-generator, jsQR, SheetJS, jsPDF, jsPDF-AutoTable aur Schibsted Grotesk font, unke apne license ke saath.
 
 ## Test
 
