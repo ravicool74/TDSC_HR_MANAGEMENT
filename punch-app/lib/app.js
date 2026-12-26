@@ -212,7 +212,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
   };
   route('GET', /^\/api\/join$/, null, ({ query }) => {
     joinOpen(query.get('code'));
-    return { company: store.get('settings', 'rules')?.coName || 'TDSC' };
+    return { company: policy.companyName(store.get('settings', 'rules')?.coName) };
   });
   route('POST', /^\/api\/join$/, null, ({ body }) => {
     joinOpen(body.code);

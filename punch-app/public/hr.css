@@ -286,7 +286,7 @@ body.role-none header nav,body.role-none #bnav{display:none!important}
 }
 body.kiosk .fab{display:none}
 
-.brand{display:flex;align-items:center;gap:14px}.brand img{width:64px;height:60px;object-fit:contain;background:#fff;border-radius:12px;padding:3px;flex:none}@media(max-width:700px){.brand img{width:46px;height:43px}}
+.brand h1{font-size:clamp(18px,2.6vw,30px);line-height:1.15}.lg h2{overflow-wrap:break-word}.brand{display:flex;align-items:center;gap:14px}.brand img{width:64px;height:60px;object-fit:contain;background:#fff;border-radius:12px;padding:3px;flex:none}@media(max-width:700px){.brand img{width:46px;height:43px}}
 .brs button{min-height:32px;min-width:32px;border:0;background:transparent;font-size:18px}
 .kphoto label.btn{display:inline-flex;align-items:center;color:var(--ink);font-size:16px}
 .goal{color:var(--ink);font-weight:500}

@@ -161,7 +161,7 @@ sec.addEventListener('click',async e=>{
       const ph=U.digits(s.phone);if(ph.length!==10){say('Add a 10-digit mobile number first.');return}
       const pin=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0');
       await saveStaff(s,{pin});host.newPins.set(s.id,pin);
-      DT.login=`Hello ${s.name}, here is your TDSC attendance app.\nOpen: ${location.origin}\nSign in with mobile number ${ph} and PIN ${pin}.`;say('New PIN made. The old one no longer works. Send this message now, because the PIN is not shown again.');redrawPerson();
+      DT.login=`Hello ${s.name}, here is your ${tdscCompany()} attendance app.\nOpen: ${location.origin}\nSign in with mobile number ${ph} and PIN ${pin}.`;say('New PIN made. The old one no longer works. Send this message now, because the PIN is not shown again.');redrawPerson();
     }
     else if(b.id==='dtOff'){const on=s.active===false;await saveStaff(s,{active:on});say(on?'Made active.':'Made inactive. They can no longer sign in or punch.');redrawPerson()}
     else if(b.id==='dtDel'){DT.ask=true;redrawPerson()}
@@ -175,7 +175,7 @@ sec.addEventListener('click',async e=>{
 async function bioPdf(s){
   const jsPDF=await U.pdfLib(),doc=new jsPDF({unit:'mm',format:'a4'}),logo=await U.logoData(),R=X.rules;
   if(logo)try{doc.addImage(logo,'PNG',14,10,20,18.8)}catch(e){/* the page works without it */}
-  doc.setFontSize(16);doc.text(R.coName||'TDSC',40,18);doc.setFontSize(11);doc.setTextColor(90);doc.text('Employee bio-data, '+nice(todayStr()),40,25);
+  doc.setFontSize(16);doc.text(tdscCompany(),40,18);doc.setFontSize(11);doc.setTextColor(90);doc.text('Employee bio-data, '+nice(todayStr()),40,25);
   let y=36;
   if(s.photo)try{
     const blob=await (await fetch('/_blob/'+s.photo)).blob();
@@ -308,7 +308,7 @@ function drawMoreSettings(){
       ${br.map(b=>`<div class="emp"><div class="who"><b>${esc(b.name)}</b><span>${esc(b.min)} minutes · ${b.paid?'paid':'unpaid'} · ${esc(b.shift?X.shifts.get(b.shift)?.name||'removed shift':'every shift')}</span></div><button class="btn danger" type="button" data-ms="brdel" data-id="${esc(b.id)}">Remove</button></div>`).join('')}
       <form data-msf="br" class="row"><input name="name" required maxlength="40" placeholder="e.g. Tea break" aria-label="Break name"><input name="min" type="number" min="1" max="240" required placeholder="Minutes" class="lsnum" aria-label="Minutes"><select name="shift" aria-label="Shift">${opt([['','Every shift'],...sh.map(s=>[s.id,s.name])])}</select><label class="chk"><input type="checkbox" name="paid"> Paid</label><button class="btn" type="submit">Add break</button></form></div>
     <div class="box" id="setJoin"><h3>Invite staff with a link</h3><p class="note" style="margin-top:0">Anyone with the link can send you their name and mobile number. Nobody is added until you press Add as staff on Home.</p>
-      ${j?.on?`<p><input readonly value="${esc(url)}" aria-label="Joining link" style="width:100%"></p><div class="row"><button class="btn pri" type="button" data-ms="jcopy">Copy link</button>${link('https://wa.me/?text='+encodeURIComponent('Join '+(X.rules.coName||'TDSC')+' on our attendance app: '+url),'Share on WhatsApp')}<button class="btn" type="button" data-ms="jnew">New link</button><button class="btn danger" type="button" data-ms="joff">Turn off</button></div>`:'<button class="btn pri" type="button" data-ms="jnew">Turn on the link</button>'}</div>
+      ${j?.on?`<p><input readonly value="${esc(url)}" aria-label="Joining link" style="width:100%"></p><div class="row"><button class="btn pri" type="button" data-ms="jcopy">Copy link</button>${link('https://wa.me/?text='+encodeURIComponent('Join '+tdscCompany()+' on our attendance app: '+url),'Share on WhatsApp')}<button class="btn" type="button" data-ms="jnew">New link</button><button class="btn danger" type="button" data-ms="joff">Turn off</button></div>`:'<button class="btn pri" type="button" data-ms="jnew">Turn on the link</button>'}</div>
     <div class="box"><h3>Delete all staff</h3><p class="note" style="margin-top:0">Removes every staff record, login and face. Download a backup first. This cannot be undone.</p>${MS.del?'<form data-msf="wipe" class="row"><input name="sure" placeholder="Type DELETE" aria-label="Type DELETE to confirm" autocomplete="off"><button class="btn danger" type="submit">Delete all staff</button></form>':'<button class="btn danger" type="button" data-ms="wipe">Delete all staff</button>'}</div>
     <p class="dt-msg" id="msMsg" role="status">${esc(MS.msg||'')}</p>`;
 }
@@ -405,7 +405,7 @@ async function saveReport(type){
   }catch(er){U.say('rpMsg','The report could not be made. Check your connection and try again.')}
 }
 $('rlXlsx').addEventListener('click',()=>saveReport('xlsx'));$('rlCsv').addEventListener('click',()=>saveReport('csv'));
-$('rlSlips').addEventListener('click',()=>{const c={M:U.RP.month,br:$('rpBranch').value,dept:$('rlDept').value},l=payRows(c);if(l.length)host.downloads.save({filename:`TDSC payslips ${c.M}.html`,data:window.tdscPay.slipFile(l,'Payslips '+mName(c.M))})});
+$('rlSlips').addEventListener('click',()=>{const c={M:U.RP.month,br:$('rpBranch').value,dept:$('rlDept').value},l=payRows(c);if(l.length)host.downloads.save({filename:`TDSC payslips ${c.M}.html`,data:window.tdscPay.slipFile(l,tdscCompany()+' payslips '+mName(c.M))})});
 for(const id of ['rlPick','rlDept','rlDay'])$(id).addEventListener('change',drawReportList);
 for(const id of ['rpMonth','rpBranch'])$(id).addEventListener('change',drawReportList);
 for(const id of ['rpPrev','rpNext'])$(id).addEventListener('click',drawReportList);

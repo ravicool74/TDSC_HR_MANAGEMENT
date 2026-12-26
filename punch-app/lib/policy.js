@@ -43,6 +43,10 @@ const DEFAULT_MODES = { app: true, face: true, qr: false, gps: true, anywhere: f
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DEFAULT_PUNCH_RULES = { matchPercent: 80, maxAccuracy: 100, headTurn: true, deviceCheck: false };
 
+const COMPANY = 'Triveni Dsc & etender Service Private Limited';
+/** The company's name for people outside. The old short name in Settings does not count. */
+const companyName = (saved) => (!saved?.trim() || /^tdsc$/i.test(saved.trim()) ? COMPANY : saved.trim());
+
 const between = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 const label = (v, max) => typeof v === 'string' && v.trim() !== '' && v.length <= max;
 
@@ -127,4 +131,4 @@ function problem(col, id, data) {
 }
 
 module.exports = {
-  ownBranchOnly, COLLECTIONS, DEFAULT_MODES, DEFAULT_PUNCH_RULES, LEAVE_TYPES, OWNER, canWrite, visible, problem };
+  companyName, ownBranchOnly, COLLECTIONS, DEFAULT_MODES, DEFAULT_PUNCH_RULES, LEAVE_TYPES, OWNER, canWrite, visible, problem };
