@@ -14,7 +14,7 @@
 .get-app { padding-block: 24px; }
 .get-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
 .get-grid .btn { display: flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
-:is(#phoneBox, .get-app) .steps { margin: 0 0 8px; padding-left: 22px; display: grid; gap: 10px; }
+#phoneBox .steps, .get-app .steps { margin: 0 0 8px; padding-left: 22px; display: grid; gap: 10px; }
 .get-app h2 { margin: 0 0 14px; }
 .get-app .steps { margin-top: 16px; }
 
