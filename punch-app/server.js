@@ -7,14 +7,16 @@ const { createApp } = require('./lib/app');
 const { ensureAdmin } = require('./lib/auth');
 const { openDatabase } = require('./lib/db');
 const face = require('./lib/face');
-const { localStorage, openMongo } = require('./lib/mongo');
+const { localStorage, openMongo, withPassword } = require('./lib/mongo');
 
 async function openStorage() {
-  const { MONGODB_URI, DATA_DIR, RENDER } = process.env;
+  const { MONGODB_URI, MONGODB_PASSWORD, DATA_DIR, RENDER } = process.env;
   if (MONGODB_URI) {
+    const link = MONGODB_URI.trim();
+    const uri = MONGODB_PASSWORD ? withPassword(link, MONGODB_PASSWORD.trim()) : link;
     // Only a working copy, filled from MongoDB at every start.
     const db = openDatabase(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tdsc-hr-')), 'copy.db'));
-    return { db, storage: await openMongo(db, MONGODB_URI.trim()) };
+    return { db, storage: await openMongo(db, uri) };
   }
   // Render wipes its own disk at every restart, so records must never be kept there by accident.
   if (RENDER && !DATA_DIR) throw new Error('Set MONGODB_URI, or DATA_DIR on a persistent disk. Without one of them, records would be lost at the next restart.');

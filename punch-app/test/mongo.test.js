@@ -9,7 +9,7 @@ const { MongoClient } = require('mongodb');
 const { createApp } = require('../lib/app');
 const { ensureAdmin } = require('../lib/auth');
 const { openDatabase } = require('../lib/db');
-const { openMongo } = require('../lib/mongo');
+const { openMongo, withPassword } = require('../lib/mongo');
 
 const URI = process.env.MONGODB_TEST_URI;
 const options = { skip: !URI && 'MONGODB_TEST_URI is not set' };
@@ -169,6 +169,19 @@ test('when MongoDB cannot be reached nothing is claimed as saved, and work goes 
   assert.deepEqual(await names(app), []);
   assert.equal((await app.call('POST', '/api/db/staff', staff())).status, 200);
   assert.equal(await records.collection('docs').countDocuments({ col: 'staff' }), 1);
+});
+
+test('a password kept apart signs in, whatever characters it has', options, async (t) => {
+  const { records } = await setup(t);
+  const password = 'p@ss:/$& %1';
+  await records.command({ createUser: 'hr', pwd: password, roles: ['readWrite'] });
+  t.after(() => records.command({ dropUser: 'hr' }));
+  const dbName = records.databaseName;
+  const link = new URL(URI);
+  link.username = 'hr';
+  link.searchParams.set('authSource', dbName);
+  await (await openMongo(openDatabase(':memory:'), withPassword(link.href, password), { dbName })).close();
+  await assert.rejects(openMongo(openDatabase(':memory:'), withPassword(link.href, 'wrong'), { dbName }), /Authentication failed/);
 });
 
 test('a wrong connection link stops the start without showing the password', async () => {

@@ -15,6 +15,8 @@ services:
         value: "22"
       - key: MONGODB_URI
         sync: false
+      - key: MONGODB_PASSWORD
+        sync: false
       - key: ADMIN_MOBILE
         sync: false
       - key: ADMIN_PIN

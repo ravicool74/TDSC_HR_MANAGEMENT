@@ -23,6 +23,10 @@ class StorageError extends Error {
 /** Database errors for the log, without the password that a connection link carries. */
 const safeMessage = (err) => String(err?.message ?? err).replace(/\/\/[^/\s]*@/g, '//***@');
 
+/** Puts the password, however it is spelled, into a connection link that only has the user's name. */
+const withPassword = (uri, password) =>
+  uri.replace(/^(mongodb(?:\+srv)?:\/\/[^:@/]+)@/, (_, start) => `${start}:${encodeURIComponent(password)}@`);
+
 /** The app's tables with their columns, main columns first. */
 function readTables(db) {
   const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
@@ -210,4 +214,4 @@ const localStorage = {
   close: async () => {},
 };
 
-module.exports = { openMongo, localStorage, StorageError };
+module.exports = { openMongo, withPassword, localStorage, StorageError };
