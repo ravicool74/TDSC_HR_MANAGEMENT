@@ -50,6 +50,10 @@ Atlas ke free cluster mein 0.5 GB jagah hai, apna backup nahi milta, aur 30 din 
 
 App ka link Chrome mein kholein aur **Install app** dabayein. Button na dikhe toh Chrome ke menu mein **Add to Home screen** chunein.
 
+## iPhone par install
+
+App ka link **Safari** mein kholein aur **Install app** dabayein. Wahan likhe steps se app Home Screen par aa jati hai. Phir app ko Home Screen se kholkar ek baar login karein. **Let staff punch from one phone only** wali jaanch chalu ho toh login Home Screen wali app se hi karein, kyunki iPhone usse Safari se alag phone jaisa ginta hai. Payslip aur report **Save or share** se Files, WhatsApp ya Print mein jati hain.
+
 ## Salary sheet
 
 **Salary** tab office ki Excel salary sheet ke column aur formule par chalta hai. **Upload salary sheet** se bhari hui sheet (.xlsx) se staff, din aur rakam ek saath aa jate hain, aur **Download salary sheet** usi format mein formule ke saath file deta hai. Naam se staff milaya jata hai. **Staff** tab ka **Download Excel template** (`public/tdsc-staff-template.xlsx`) staff ki poori jaankari, bank, salary breakup, advance, recovery aur arrear ke saath bhara jata hai, aur **Upload staff Excel** se sab ek saath save hota hai. Sirf admin upload kar sakta hai. DA, HRA, EPF, ESIC aur EDLI ke pratishat **Settings** mein hain, aur mahine ke working days Salary tab ke upar. Asli salary ki file repository mein kabhi na daalein.

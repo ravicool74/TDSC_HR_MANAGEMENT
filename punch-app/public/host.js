@@ -95,9 +95,37 @@ const files={
   },
   delete:id=>api('DELETE','/api/files/'+id),
 };
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const onHomeScreen=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+const sheet=document.getElementById('phoneBox');
+document.getElementById('phoneClose').addEventListener('click',()=>sheet.close());
+sheet.addEventListener('close',()=>sheet.querySelector('#phoneBody').replaceChildren());
+function openSheet(title,...body){
+  document.getElementById('phoneTitle').textContent=title;
+  document.getElementById('phoneBody').replaceChildren(...body);
+  if(!sheet.open)sheet.showModal();
+}
+const el=(tag,props,...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+
+const FILE_TYPES={html:'text/html',pdf:'application/pdf',csv:'text/csv',json:'application/json',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+/* An app on the iPhone's Home Screen has no download list, and the share menu opens only from a tap. */
+function offerToShare(file){
+  const note=el('p',{className:'note',role:'status'});
+  const share=el('button',{className:'btn pri',type:'button',textContent:'Save or share'});
+  share.addEventListener('click',async()=>{
+    try{await navigator.share({files:[file]});sheet.close()}
+    catch(e){if(e.name!=='AbortError')note.textContent='Could not open the share menu. Open the app in Safari and try there.'}
+  });
+  openSheet('Your file is ready',el('p',{textContent:file.name}),el('p',{className:'note',textContent:'Choose Save to Files, WhatsApp, Mail or Print.'}),share,note);
+}
 const downloads={
   async save({filename,data}){
-    const url=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:filename.endsWith('.html')?'text/html':'text/plain'}));
+    const type=data.type||FILE_TYPES[filename.split('.').pop()]||'text/plain';
+    if(isIOS&&onHomeScreen){
+      const file=new File([data],filename,{type});
+      if(navigator.canShare?.({files:[file]})){offerToShare(file);return}
+    }
+    const url=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}));
     const a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   },
@@ -109,7 +137,14 @@ let installer=null;
 const showInstall=on=>{document.getElementById('installBar').hidden=!on};
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;showInstall(true)});
 addEventListener('appinstalled',()=>{installer=null;showInstall(false)});
-document.getElementById('installApp').addEventListener('click',()=>{const p=installer;installer=null;showInstall(false);p?.prompt()});
+document.getElementById('installApp').addEventListener('click',()=>{if(isIOS){showSteps();return}const p=installer;installer=null;showInstall(false);p?.prompt()});
+
+/* iPhones have no install prompt, so the button shows the steps instead. */
+function showSteps(){
+  const steps=['Open this page in Safari.','Tap the Share button, the square with an arrow. If you do not see it, tap the ••• button first.','Scroll down and tap Add to Home Screen.','If you see Open as Web App, keep it on. Then tap Add.','Open TDSC HR from the Home Screen and sign in there once.'];
+  openSheet('Install on iPhone',el('ol',{className:'steps'},...steps.map(t=>el('li',{textContent:t}))));
+}
+if(isIOS&&!onHomeScreen)showInstall(true);
 
 async function whoAmI(){
   for(;;){
