@@ -6,9 +6,10 @@ const http = require('node:http');
 const path = require('node:path');
 const attendance = require('./attendance');
 const { createAuth, digits, hashPin } = require('./auth');
-const { createBackup, restoreBackup } = require('./backup');
+const { createBackup, restoreBackup, MAX_FILES_BYTES } = require('./backup');
 const defaultFace = require('./face');
 const geo = require('./geo');
+const { localStorage, StorageError } = require('./mongo');
 const policy = require('./policy');
 const { createStore, isMap, merge } = require('./store');
 
@@ -51,7 +52,7 @@ function fileType(data) {
   return null;
 }
 
-function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, now = Date.now }) {
+function createApp({ db, storage = localStorage, face = defaultFace, lookupAddress = geo.lookupAddress, now = Date.now }) {
   const store = createStore(db);
   const auth = createAuth(db, store);
   const challenges = new Map();
@@ -60,6 +61,10 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
   const route = (method, pattern, roles, handler) => routes.push({ method, pattern, roles, handler });
   const EVERYONE = ['admin', 'manager', 'branch', 'marker', 'accountant', 'staff'];
   const autoMarked = new Set();
+  storage.onReload(() => {
+    autoMarked.clear();
+    policy.COLLECTIONS.forEach(store.touch);
+  });
   const branchOf = (staffId) => store.get('staff', staffId)?.branch || '';
   const OFFICE = ['admin', 'manager', 'branch'];
   // Everyone who may stand at the check-in screen and mark attendance.
@@ -312,7 +317,8 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
     const doc = OFFICE.includes(user.role) && store.list('staffDocs').find((d) => d.data.assetId === blobId);
     return Boolean(doc) && inBranch(doc.data.staffId);
   }
-  route('DELETE', /^\/api\/files\/(\w+)$/, OFFICE, ({ user, params: [id] }) => {
+  route('DELETE', /^\/api\/files\/(\w+)$/, OFFICE, async ({ user, params: [id] }) => {
+    await storage.loadFiles(id);
     const document = store.list('staffDocs').find((d) => d.data.assetId === id);
     const photo = store.list('staff').some((s) => s.data.photo === id);
     if (user.role !== 'admin' && (photo || (document && !mayRead(user, id)))) throw new HttpError(403, 'not_allowed');
@@ -509,8 +515,14 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
   });
 
   // ---- backup ----
-  route('GET', /^\/api\/backup$/, ADMIN, () => createBackup(db, now()));
-  route('POST', /^\/api\/restore$/, ADMIN, ({ body }) => {
+  route('GET', /^\/api\/backup$/, ADMIN, async () => {
+    const files = (await storage.filesSize()) <= MAX_FILES_BYTES;
+    if (files) await storage.loadFiles();
+    return createBackup(db, now(), { files });
+  });
+  route('POST', /^\/api\/restore$/, ADMIN, async ({ body }) => {
+    // Files that were never opened have to be known here to be replaced too.
+    await storage.loadFiles();
     try {
       restoreBackup(db, body);
     } catch (err) {
@@ -552,6 +564,7 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
     const token = cookie(req, COOKIE);
     const found = routes.map((r) => ({ ...r, m: r.pattern.exec(url.pathname) })).find((r) => r.m && r.method === req.method);
     if (!found) throw new HttpError(404, 'not_found');
+    await storage.ready();
     const user = auth.userFor(token);
     if (found.roles && !user) throw new HttpError(401, 'login_needed');
     if (found.roles && !found.roles.includes(user.role)) throw new HttpError(403, 'not_allowed');
@@ -572,10 +585,16 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
       device = crypto.randomBytes(24).toString('base64url');
       setCookie(device, DEVICE_SECONDS, DEVICE_COOKIE);
     }
-    const result = await found.handler({
-      ...input, user, device, agent: req.headers['user-agent'], token, query: url.searchParams, params: found.m.slice(1),
-      setCookie,
-    });
+    let result;
+    try {
+      result = await found.handler({
+        ...input, user, device, agent: req.headers['user-agent'], token, query: url.searchParams, params: found.m.slice(1),
+        setCookie,
+      });
+    } finally {
+      // A refused punch leaves a record as well. If saving fails, that is what the screen has to hear.
+      await storage.save();
+    }
     sendJson(res, 200, result);
   }
 
@@ -584,9 +603,12 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
     res.end(JSON.stringify(value));
   }
 
-  function sendBlob(req, res, id) {
+  async function sendBlob(req, res, id) {
+    await storage.ready();
     const user = auth.userFor(cookie(req, COOKIE));
-    const blob = user && mayRead(user, id) && db.prepare('SELECT * FROM blobs WHERE id = ?').get(id);
+    if (!user || !mayRead(user, id)) throw new HttpError(404, 'not_found');
+    await storage.loadFiles(id);
+    const blob = db.prepare('SELECT * FROM blobs WHERE id = ?').get(id);
     if (!blob) throw new HttpError(404, 'not_found');
     res.writeHead(200, { 'Content-Type': blob.type, 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline' });
     res.end(Buffer.from(blob.data));
@@ -619,7 +641,7 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
       const blob = /^\/_blob\/(\w+)$/.exec(url.pathname);
       if (url.pathname === '/healthz') sendJson(res, 200, { ok: true });
       else if (url.pathname.startsWith('/api/')) await handleApi(req, res, url);
-      else if (blob) sendBlob(req, res, blob[1]);
+      else if (blob) await sendBlob(req, res, blob[1]);
       else sendFile(req, res, url);
     } catch (err) {
       if (err instanceof HttpError) sendJson(res, err.status, { error: err.code, ...err.extra });
@@ -627,6 +649,7 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
       else {
         console.error(err);
         if (res.headersSent) res.end();
+        else if (err instanceof StorageError) sendJson(res, 503, { error: err.code });
         else sendJson(res, 500, { error: 'server_error' });
       }
     }

@@ -17,13 +17,26 @@ App `http://localhost:8080` par khulega. Phone par camera aur GPS sirf HTTPS add
 | Setting | Kaam |
 | --- | --- |
 | `ADMIN_MOBILE`, `ADMIN_PIN` | Admin ka login. Inhe badalkar restart karne se admin ka login badal jata hai. |
-| `DATA_DIR` | Database ka folder. Default `punch-app/data`. |
+| `MONGODB_URI` | MongoDB ka connection link. Ho toh saara data wahin rehta hai. |
+| `DATA_DIR` | `MONGODB_URI` na ho toh database ka folder. Default `punch-app/data`. |
 | `PORT` | Default 8080. |
 | `GEOCODER_URL` | Office ka pata dhoondhne wali service. Default OpenStreetMap Nominatim, jiski [usage policy](https://operations.osmfoundation.org/policies/nominatim/) lagu hoti hai. Sirf office ki location bheji jaati hai, staff ki nahi. |
 
+## Data kahan rehta hai
+
+**MongoDB (`MONGODB_URI`)**: saara data MongoDB ke `tdsc_hr` database mein rehta hai. App chalu hote waqt use padhkar kaam ki ek copy banata hai, aur har badlav pehle MongoDB mein save hota hai, tabhi screen par "saved" aata hai. MongoDB na mile toh app "save nahi hua" kehta hai. Data kabhi chupchap kachche disk par nahi jata. MongoDB replica set hona chahiye (Atlas ka free cluster hota hai).
+
+**Apna disk (`DATA_DIR`)**: `MONGODB_URI` na ho toh data usi folder ki SQLite file mein rehta hai.
+
 ## Render par
 
-Repository ka `render.yaml` free plan par test ke liye hai. Free plan ka disk har deploy, restart ya 15 minute ki neend ke baad khaali ho jata hai. Tab tak Settings mein **Download backup** se data ki file rakhein aur **Restore from file** se wapas laayein. Asli staff ke liye paid plan lein, persistent disk jodein, aur `DATA_DIR` ko us disk ke path par set karein. App ko ek hi instance par chalayein.
+1. MongoDB Atlas mein is app ke liye alag database user banayein, jise sirf `tdsc_hr` database par `readWrite` mile.
+2. Atlas ke **Network Access** mein Render ke IP ranges jodein. Yeh Render mein service kholkar **Connect** ke **Outbound** tab mein milte hain.
+3. Atlas se **Connect**, phir **Drivers** ka connection link lein, aur use Render ke **Environment** mein `MONGODB_URI` naam se daalein. Yeh link password jaisa hai, ise code ya chat mein kabhi na daalein.
+
+Render par `MONGODB_URI` ya `DATA_DIR` ke bina app chalu nahi hota, kyunki uska apna disk har deploy, restart ya 15 minute ki neend ke baad khaali ho jata hai. App ko ek hi instance par chalayein, aur live app ka `MONGODB_URI` kisi doosri jagah istemal na karein.
+
+Atlas ke free cluster mein 0.5 GB jagah hai, apna backup nahi milta, aur 30 din tak koi na jude toh woh ruk jata hai. Isliye Settings mein **Download backup** kabhi kabhi lete rahein.
 
 ## Pehli baar
 
@@ -71,7 +84,7 @@ Face library do chehron ke beech doori batati hai. 80% ko 0.5 ki doori par rakha
 - Sir ghumane ki jaanch chhapi hui photo ko rokti hai, lekin chalta hua video ya nakli camera pakadna pakka nahi hai.
 - Nakli GPS app browser se pakadna mumkin nahi hai.
 - Building ke andar GPS 50 meter se zyada galat ho sakta hai.
-- Punch ki photo save nahi hoti. Chehre ke number database mein bina encryption ke rehte hain, isliye `DATA_DIR` aur uske backup ko surakshit rakhein.
+- Punch ki photo save nahi hoti. Chehre ke number database mein bina encryption ke rehte hain, isliye MongoDB ka link, `DATA_DIR` aur backup ko surakshit rakhein.
 - Location sirf punch, meeting aur trip ke waqt save hoti hai. App lagatar kisi ka peecha nahi karta.
 - Aadhaar, PAN aur bank ki online jaanch nahi hoti. Admin khud dekhkar tick karta hai. Aadhaar ke sirf aakhri 4 ank rakhe jaate hain.
 - Announcement app kholne par dikhta hai, phone par notification nahi aata.
@@ -81,6 +94,7 @@ Face library do chehron ke beech doori batati hai. 80% ko 0.5 ki doori par rakha
 ## Code
 
 - `server.js`, `lib/`: server, permissions, face match, punch ke niyam.
+- `lib/mongo.js`: MongoDB se padhna aur har request ke badlav wahan save karna. `lib/db.js` ki nayi table apne aap shamil ho jati hai.
 - `public/hr-*.js`, `hr.css`: HR screens. `lib/attendance.js` mein shift aur late ke niyam `hr-extras.js` ke barabar rakhein.
 - `public/hr-paysheet.js`: salary sheet ke formule, Excel layout aur upload ki file padhna.
 - `public/hr-more.js`: staff ki details, permissions, announcements, expenses, client visits, reports ki list, invite link.
@@ -92,3 +106,5 @@ Face library do chehron ke beech doori batati hai. 80% ko 0.5 ki doori par rakha
 ```sh
 npm test
 ```
+
+MongoDB wale test tabhi chalte hain jab `MONGODB_TEST_URI` mein ek khaali test replica set ka link ho.

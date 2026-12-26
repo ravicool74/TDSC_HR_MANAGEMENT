@@ -32,7 +32,7 @@ function start(){
     db.collection(col).onSnapshot(s=>{map.clear();for(const d of s.docs)map.set(d.id,{id:d.id,...d.data()});draw()});
   if(isAdmin())db.doc('settings/join').onSnapshot(s=>{D.join=s.exists?s.data():null;if(T.S.view==='settings')drawMoreSettings()});
 }
-const WHY={mobile_taken:'Someone else already signs in with that mobile number.',mobile_needed:'Add a 10-digit mobile number first.',bad_modes:'Choose at least one of face, location or QR code.',offline:'No connection to the server. Try again.',visit_open:'End the visit you already started first.',invalid_record:'Check the details and try again.',gps_denied:'Location is blocked. Allow Location for this site in your browser settings.',gps_unavailable:'No location was found. Turn on GPS and try again.',location_missing:'No location was found. Turn on GPS and try again.'};
+const WHY={mobile_taken:'Someone else already signs in with that mobile number.',mobile_needed:'Add a 10-digit mobile number first.',bad_modes:'Choose at least one of face, location or QR code.',offline:'No connection to the server. Try again.',storage_unavailable:'The database did not answer, so this was not saved. Wait a minute and try again.',visit_open:'End the visit you already started first.',invalid_record:'Check the details and try again.',gps_denied:'Location is blocked. Allow Location for this site in your browser settings.',gps_unavailable:'No location was found. Turn on GPS and try again.',location_missing:'No location was found. Turn on GPS and try again.'};
 const why=e=>WHY[err(e)]||'Could not save ('+err(e)+').';
 async function saveRules(patch){const R={...X.rules,...patch};await db.doc('settings/rules').set(R);X.rules=R}
 async function saveStaff(s,patch){
