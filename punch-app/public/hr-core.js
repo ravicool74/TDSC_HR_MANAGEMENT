@@ -139,10 +139,13 @@ function openForm(id){
   $('fPayType').value=s?s.payType||'monthly':'sheet';for(const [k,id] of SHF)$(id).value=s?.sheet?.[k]??'';$('fRate').value=s?.payRate??'';$('fPin').value='';$('fPin').placeholder=s?.hasPin?'Set. Fill in only to change it':'';
   $('fPf').checked=s?!!s.pf:true;$('fEsi').checked=s?!!s.esi:true;$('fPt').checked=!!s?.pt;$('fAccess').value=s?.access||'staff';
   for(const [k,id] of BDF)$(id).value=s?.breakup?.[k]??'';payTypeUI();
+  for(const [k] of INFO)$('i_'+k).value=s?.info?.[k]??'';$('fInfoBox').open=false;
   $('fDel').hidden=!s;$('fDelAsk').classList.remove('on');
   $('form').classList.add('on');renderStaff();$('fName').focus();
 }
 const BDF=[['basic','bBasic'],['da','bDa'],['hra','bHra'],['conv','bConv'],['spec','bSpec'],['other','bOther']];
+const INFO=window.tdscSheet.INFO;
+$('fInfo').innerHTML=INFO.map(([k,l])=>`<label>${esc(l)}<input id="i_${k}" maxlength="200"${k==='dob'?' type="date"':''}></label>`).join('');
 const SHF=[['basic','fBasic'],['special','fSpecial'],['conv','fConv']];
 function payTypeUI(){const t=$('fPayType').value;for(const [,id] of SHF)$(id).parentElement.hidden=t!=='sheet';$('fPtL').hidden=t==='sheet';$('fBd').hidden=t!=='monthly';$('fSalL').hidden=t!=='monthly';$('fRateL').hidden=t==='monthly'||t==='sheet';$('fRateT').textContent={daily:'Pay per day (₹)',hourly:'Pay per hour (₹)',weekly:'Pay per week (₹)'}[t]||''}
 function closeForm(){S.edit=null;$('form').classList.remove('on');$('form').reset();renderStaff()}
@@ -254,6 +257,7 @@ $('form').addEventListener('submit',async e=>{
   const rec={...(old||{}),code,name,role:$('fRole').value.trim(),department:$('fDept').value.trim(),phone:$('fPhone').value.trim(),joinDate:$('fJoin').value,monthlySalary:$('fSal').value===''?null:Number($('fSal').value),active:$('fActive').checked,
     payType:$('fPayType').value,payRate:$('fRate').value===''?null:Number($('fRate').value),branch:$('fBranch').value,shiftId:$('fShift').value,pin,pf:$('fPf').checked,esi:$('fEsi').checked,pt:$('fPt').checked,access:$('fAccess').value,
     sheet:$('fPayType').value==='sheet'?Object.fromEntries(SHF.map(([k,id])=>[k,$(id).value===''?null:Number($(id).value)])):old?.sheet||null,
+    info:Object.fromEntries(INFO.map(([k])=>[k,$('i_'+k).value.trim()]).filter(([,v])=>v)),
     breakup:BDF.some(([k,id])=>$(id).value!=='')?Object.fromEntries(BDF.map(([k,id])=>[k,$(id).value===''?0:Number($(id).value)])):null};
   if(rec.access!=='staff'||rec.pin){if(rec.pin&&!String(rec.phone).replace(/\D/g,'')){banner('Add a mobile number so this person can sign in.');return}}
   delete rec.id;

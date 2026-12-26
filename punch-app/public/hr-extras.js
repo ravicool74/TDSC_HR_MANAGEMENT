@@ -236,8 +236,7 @@ function ledger(){
   const P=window.tdscPay?.P;const out=new Map();
   for(const s of T.staffList(true))out.set(s.id,{s,earned:0,paid:0,adv:0,last:''});
   if(P){for(const r of P.payroll.values()){const o=out.get(r.staffId);if(o)o.earned+=num(r.net)}
-    for(const x of P.extras.values()){const o=out.get(x.staffId);if(o)o.adv+=num(x.advance)+num(x.advPaid)}
-    for(const r of P.payroll.values()){const o=out.get(r.staffId);if(o)o.adv-=num(r.advanceRecovered)-num(r.advanceUntracked)}}
+    for(const o of out.values())o.adv=window.tdscPay.advBefore(o.s.id,'9999-12')}
   for(const p of X.payments.values()){const o=out.get(p.staffId);if(!o)continue;if(p.kind==='salary')o.paid+=num(p.amount);if(p.date>o.last)o.last=p.date}
   return out;
 }

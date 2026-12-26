@@ -303,3 +303,4 @@ body.kiosk .fab{display:none}
 .paysheet tfoot td{font-weight:700;border-top:2px solid var(--ink)}
 .wdl{display:flex;align-items:center;gap:8px}
 #pSum b{font-size:25px}
+a.btn.dl{display:inline-flex;align-items:center;text-decoration:none;color:inherit}

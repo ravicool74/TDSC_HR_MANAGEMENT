@@ -24,9 +24,11 @@ function subscribe(){
 
 /* Advance still owed before month M: advances given in earlier months minus recoveries in earlier finalised payslips. */
 function advBefore(sid,M){
-  let b=0;
-  for(const x of P.extras.values())if(x.staffId===sid&&x.month<M)b+=num(x.advance)+num(x.advPaid);
-  for(const x of P.payroll.values())if(x.staffId===sid&&x.month<M)b-=num(x.advanceRecovered)-num(x.advanceUntracked);
+  let b=0,from='';
+  // An old balance typed in for a month replaces everything recorded before it.
+  for(const x of P.extras.values())if(x.staffId===sid&&x.advOpen!=null&&x.month<=M&&x.month>from){from=x.month;b=num(x.advOpen)}
+  for(const x of P.extras.values())if(x.staffId===sid&&x.month>=from&&x.month<M)b+=num(x.advance)+num(x.advPaid);
+  for(const x of P.payroll.values())if(x.staffId===sid&&x.month>=from&&x.month<M)b-=num(x.advanceRecovered)-num(x.advanceUntracked);
   return r2(Math.max(0,b));
 }
 /* Working days in a month: typed in, or the days that are neither a Sunday nor a holiday. */
@@ -57,7 +59,7 @@ function sheetDays(s,M){
 function calcSheet(s,M){
   const x=P.extras.get(key(s.id,M))||{},B=s.sheet||{},R=window.tdscX.rules,auto=sheetDays(s,M),wd=workDays(M);
   const days=Object.fromEntries(Object.entries(auto.c).map(([k,v])=>[k,x.att?.[k]??v])),none=x.att?.P!=null?0:auto.none;
-  const pay={basic:x.basic??B.basic,special:x.special??B.special,conv:x.conv??B.conv,incentive:x.bonus,advPaid:x.advPaid,deposit:x.deposit,instalment:x.instalment};
+  const pay={basic:x.basic??B.basic,special:x.special??B.special,conv:x.conv??B.conv,incentive:x.bonus,arrear:x.arrear,advPaid:x.advPaid,deposit:x.deposit,instalment:x.instalment};
   const run=recover=>window.tdscSheet.calc({days,pay:{...pay,recover},wd,rates:R,epfCut:s.pf,esiCut:s.esi});
   const before=advBefore(s.id,M),given=num(x.advance),due=r2(before+given),room=Math.max(0,run(0).net);
   const rec=r2(Math.min(room,x.recover==null||x.recover===''?due:num(x.recover))),t=run(rec);
@@ -158,7 +160,7 @@ function slipBody(r){
   const c=r.counts||{};
   const pt=r.payType||'monthly',dur=m=>{m=Math.round(m||0);const h=Math.floor(m/60);return (h?h+'h ':'')+(m%60)+'m'};
   const basic=pt==='daily'?`Wages (${r.workDays} day${r.workDays===1?'':'s'} × ${rs(r.payRate)})`:pt==='hourly'?`Wages (${r.hours} hours × ${rs(r.payRate)})`:pt==='weekly'?`Weekly wage (${rs(r.payRate)} a week)`:'Monthly salary';
-  const earn=sh?[['Basic salary',sh.basic],['Dearness allowance (DA)',sh.da],['House rent allowance (HRA)',sh.hra],['EPF',sh.epf],['ESIC',sh.esi],['PF EDLI & admin charges',sh.adm],['Special pay',sh.special],['Conveyance allowance',sh.conv],['Incentive'+(r.bonusNote?' ('+r.bonusNote+')':''),sh.incentive],['Advance salary',sh.advPaid]].filter(([,v],i)=>v||i<3):[...(r.breakup&&r.breakup.length?r.breakup:[[basic,r.gross]]),r.otPay?['Overtime ('+dur(r.otMin)+')',r.otPay]:null,r.bonus?['Bonus'+(r.bonusNote?' ('+r.bonusNote+')':''),r.bonus]:null].filter(Boolean);
+  const earn=sh?[['Basic salary',sh.basic],['Dearness allowance (DA)',sh.da],['House rent allowance (HRA)',sh.hra],['EPF',sh.epf],['ESIC',sh.esi],['PF EDLI & admin charges',sh.adm],['Special pay',sh.special],['Conveyance allowance',sh.conv],['Incentive'+(r.bonusNote?' ('+r.bonusNote+')':''),sh.incentive],['Arrear pay',num(sh.arrear)],['Advance salary',sh.advPaid]].filter(([,v],i)=>v||i<3):[...(r.breakup&&r.breakup.length?r.breakup:[[basic,r.gross]]),r.otPay?['Overtime ('+dur(r.otMin)+')',r.otPay]:null,r.bonus?['Bonus'+(r.bonusNote?' ('+r.bonusNote+')':''),r.bonus]:null].filter(Boolean);
   const ded=sh?[['EPF',sh.epfDed],['ESIC',sh.esiDed],['PF EDLI & admin charges',sh.admDed],['Security deposit',sh.deposit],['Advance salary recovery'+(sh.instalment?' ('+sh.instalment+')':''),sh.recover]].filter(x=>x[1]):[r.lopAmount?['Loss of pay ('+r.lopDays+' day'+(r.lopDays===1?'':'s')+')',r.lopAmount]:null,
     r.lateFine?['Late fine ('+r.lateDays+' late day'+(r.lateDays===1?'':'s')+')',r.lateFine]:null,
     r.earlyFine?['Early leaving fine ('+r.earlyDays+' day'+(r.earlyDays===1?'':'s')+')',r.earlyFine]:null,
@@ -218,7 +220,7 @@ const byBranch=list=>{
 };
 const GROUPS=[
   ['Attendance',[['Present',s=>s.days.P],['Absent',s=>s.days.A],['Half day',s=>s.days.H],['Paid leave',s=>s.days.PL],['Unpaid leave',s=>s.days.UL],['Week off',s=>s.days.WO],['Holiday',s=>s.days.HL],['Total',s=>s.total],['Paid days',s=>s.paidDays]],1],
-  ['Earnings',[['Basic (full month)',s=>s.basicFull],['Basic (earned)',s=>s.basic],['DA',s=>s.da],['HRA',s=>s.hra],['EPF',s=>s.epf],['ESIC',s=>s.esi],['PF EDLI & admin',s=>s.adm],['Special pay',s=>s.special],['Conveyance',s=>s.conv],['Incentive',s=>s.incentive],['Advance salary',s=>s.advPaid],['Gross pay',s=>s.gross,1]]],
+  ['Earnings',[['Basic (full month)',s=>s.basicFull],['Basic (earned)',s=>s.basic],['DA',s=>s.da],['HRA',s=>s.hra],['EPF',s=>s.epf],['ESIC',s=>s.esi],['PF EDLI & admin',s=>s.adm],['Special pay',s=>s.special],['Conveyance',s=>s.conv],['Incentive',s=>s.incentive],['Arrear pay',s=>num(s.arrear)],['Advance salary',s=>s.advPaid],['Gross pay',s=>s.gross,1]]],
   ['Deductions',[['EPF',s=>s.epfDed],['ESIC',s=>s.esiDed],['PF EDLI & admin',s=>s.admDed],['Security deposit',s=>s.deposit],['Advance recovery',s=>s.recover],['Instalment',s=>s.instalment],['Total deduction',s=>s.deductions,1]]],
   ['Payable',[['Net payable',s=>s.net,1],['Advance still owed',(s,r)=>r.advanceBalance]]],
 ];
@@ -249,56 +251,92 @@ async function readUpload(file){
   closeEdit();P.up=null;note('');
   const XL=await excelLib();if(!XL)return;
   let got=null;try{got=window.tdscSheet.read(XL,XL.read(await file.arrayBuffer()))}catch(e){/* not a workbook */}
-  if(!got){note('No salary sheet was found in that file. It needs a heading row with Name, Present, Basic Salary and Net Payable.');return}
-  const month=window.tdscSheet.monthInName(file.name);if(month){P.month=month;T.watchMonth(month)}
+  if(!got){note('No salary sheet was found in that file. Use the Excel template from the Staff tab, or a sheet with the headings Name, Present, Basic Salary and Net Payable.');return}
+  const month=got.month||window.tdscSheet.monthInName(file.name);if(month){P.month=month;T.watchMonth(month)}
   P.up={...got,file:file.name};draw();drawUpload();$('pEdit').scrollIntoView({block:'start'});
 }
+/* Works out what saving the file would do. Every row ends up in `save` or, with the reason, in `skip`. */
 function planUpload(){
-  const M=P.month,wd=P.up.wd||workDays(M),byName=new Map();
-  for(const s of T.staffList(true)){const k=norm(s.name);byName.set(k,byName.has(k)?null:s)}
-  const seen=new Set(),out={add:[],update:[],skip:[],differ:[],wd,net:0};
+  const M=P.month,wd=P.up.wd||workDays(M),all=T.staffList(true),byName=new Map(),byCode=new Map(all.map(s=>[norm(s.code),s]));
+  for(const s of all){const k=norm(s.name);byName.set(k,[...(byName.get(k)||[]),s])}
+  const inFile=new Set(P.up.rows.map(r=>byCode.get(norm(r.code||''))?.id)),used=new Set(),codes=new Set(),phones=new Set();
+  const out={save:[],skip:[],differ:[],wd,net:0,paid:0,compared:0};
   for(const row of P.up.rows){
-    const k=norm(row.name),s=byName.get(k);
-    if(seen.has(k)||s===null){out.skip.push(row.name+' (same name twice)');continue}
-    seen.add(k);
-    if(s&&P.payroll.has(key(s.id,M))){out.skip.push(row.name+' (payslip already final)');continue}
-    const t=window.tdscSheet.calc({days:row.days,pay:row,wd,rates:window.tdscX.rules,epfCut:row.epfCut,esiCut:row.esiCut});
-    if(Math.abs(t.net-row.net)>=1)out.differ.push(`${row.name}: ${rs(t.net)} here, ${rs(row.net)} in the file`);
-    out.net+=t.net;(s?out.update:out.add).push({row,s});
+    const skip=why=>out.skip.push(`${row.name}: ${why}`),code=norm(row.code||'');
+    if(row.errors?.length){skip(row.errors.join('; '));continue}
+    if(code&&codes.has(code)){skip('Staff ID '+row.code+' is used twice in the file');continue}
+    const same=(byName.get(norm(row.name))||[]).filter(s=>!inFile.has(s.id)),s=byCode.get(code)||(same.length===1?same[0]:null),me=s?.id||code||norm(row.name);
+    if(!s&&same.length>1){skip('more than one person has this name, so add the Staff ID');continue}
+    if(used.has(me)){skip('the same person is in the file twice');continue}
+    const phone=row.phone||(s?.phone||'').replace(/\D/g,'').slice(-10);
+    if(row.pin&&!phone){skip('a Login PIN needs a Mobile Number');continue}
+    if(row.phone&&(phones.has(row.phone)||all.some(o=>o.id!==s?.id&&o.active!==false&&(o.phone||'').replace(/\D/g,'').slice(-10)===row.phone))){skip('someone else has this Mobile Number');continue}
+    const final=!!s&&P.payroll.has(key(s.id,M));
+    if(final&&!P.up.template){skip('payslip already final');continue}
+    used.add(me);if(code)codes.add(code);if(row.phone)phones.add(row.phone);
+    const was=s?.sheet||{},pay={...row,basic:row.basic??was.basic??null,special:row.special??was.special??null,conv:row.conv??(P.up.template?was.conv:null)??null,epfCut:row.epfCut??(s?!!s.pf:true),esiCut:row.esiCut??(s?!!s.esi:true)};
+    if(row.days&&!final){
+      const t=window.tdscSheet.calc({days:row.days,pay,wd,rates:window.tdscX.rules,epfCut:pay.epfCut,esiCut:pay.esiCut});
+      if(row.net!=null)out.compared++;
+      if(row.net!=null&&Math.abs(t.net-row.net)>=1)out.differ.push(`${row.name}: ${rs(t.net)} here, ${rs(row.net)} in the file`);
+      out.net+=t.net;out.paid++;
+    }
+    out.save.push({row,s,pay,final});
   }
   return out;
 }
 function drawUpload(){
-  const p=planUpload(),n=p.add.length+p.update.length,li=a=>`<ul class="note">${a.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`;
-  $('pEdit').innerHTML=`<form id="upForm" class="peform"><h2>Save this sheet as ${esc(mName(P.month))}?</h2>
+  const p=planUpload(),n=p.save.length,add=p.save.filter(x=>!x.s).length,finals=p.save.filter(x=>x.final).length,li=a=>`<ul class="note">${a.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`;
+  $('pEdit').innerHTML=`<form id="upForm" class="peform"><h2>Save this file for ${esc(mName(P.month))}?</h2>
   <p>${esc(P.up.file)}, tab "${esc(P.up.tab)}". Change the month at the top if this is not right.</p>
-  <p><b>${p.add.length}</b> new staff will be added and <b>${p.update.length}</b> matched by name will be updated to the salary sheet. The month will have <b>${p.wd}</b> working days. Net payable comes to <b>${esc(rs(p.net))}</b>.</p>
-  ${p.differ.length?`<p class="warn">Net pay is different for ${p.differ.length} staff:</p>${li(p.differ)}`:n?'<p>Net pay matches the file for everyone.</p>':''}
-  ${p.skip.length?`<p class="warn">Left out:</p>${li(p.skip)}`:''}
-  <p class="note">The day counts and amounts in the file replace anything entered for this month. New staff still need a mobile number and PIN in Staff before they can sign in.</p>
+  <p><b>${add}</b> new staff will be added and <b>${n-add}</b> already in the app will be updated.${p.paid?` Salary is worked out for <b>${p.paid}</b> staff over <b>${p.wd}</b> working days, and net payable comes to <b>${esc(rs(p.net))}</b>.`:' The file has no day counts, so salary will follow the attendance marked in the app.'}</p>
+  ${p.differ.length?`<p class="warn">Net pay is different for ${p.differ.length} staff, and the app's amount will be used:</p>${li(p.differ)}`:p.paid&&p.compared===p.paid?'<p>Net pay matches the file for everyone.</p>':''}
+  ${finals?`<p class="warn">${finals} staff already have a final payslip for this month. Only their staff details will change.</p>`:''}
+  ${p.skip.length?`<p class="warn">${p.skip.length} left out. Correct these in Excel and upload the file again:</p>${li(p.skip)}`:''}
+  <p class="note">${P.up.template?'Empty cells leave what is already saved as it is, except that with day counts filled in, empty amounts for this month count as 0.':'The day counts and amounts in the file replace anything entered for this month.'} Staff need a mobile number and PIN before they can sign in.</p>
   <div class="row"><button class="btn pri" type="submit" id="upSave"${n?'':' disabled'}>Save ${n} staff</button><button class="btn" type="button" id="peCancel">Cancel</button></div></form>`;
 }
+const kept=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!=null));
+/* The month's entry for one row, or null when the file says nothing about the month. */
+function monthEntry({row,pay,final},template){
+  if(final)return null;
+  const sums={bonus:row.incentive,arrear:row.arrear,advPaid:row.advPaid,deposit:row.deposit,recover:row.recover,instalment:row.instalment};
+  const advance=kept({advOpen:row.advOpen,advance:row.advance,advanceNote:row.advanceNote});
+  if(row.days)return {att:row.days,basic:pay.basic,special:pay.special,conv:pay.conv,...Object.fromEntries(Object.entries(sums).map(([k,v])=>[k,v??(k==='instalment'?'':0)])),...advance};
+  const some={...kept(sums),...advance};
+  return template&&Object.keys(some).length?some:null;
+}
 async function saveUpload(){
-  const M=P.month,p=planUpload(),X=window.tdscX,now=new Date().toISOString();$('upSave').disabled=true;
-  let done=0;const all=[...p.add,...p.update];
+  const M=P.month,p=planUpload(),{template}=P.up,X=window.tdscX,now=new Date().toISOString(),failed=[];$('upSave').disabled=true;
+  let done=0;
+  const finish=text=>{P.up=null;closeEdit();note(text);draw()};
   try{
-    const extra=[...new Set(all.map(({row})=>row.branch))].filter(b=>b&&!X.rules.branches.includes(b));
+    const extra=[...new Set(p.save.map(({row})=>row.branch))].filter(b=>b&&!X.rules.branches.includes(b));
     if(extra.length){const R={...X.rules,branches:[...X.rules.branches,...extra]};await T.db.doc('settings/rules').set(R);X.rules=R}
-    await setWorkDays(p.wd,true);
+    if(p.paid)await setWorkDays(p.wd,true);
+    const taken=new Set([...T.staffList(true).map(s=>norm(s.code)),...p.save.map(({row})=>norm(row.code||''))]);
     let next=Number(/\d+$/.exec(T.nextCode())[0]);
-    for(const {row,s} of all){
-      const pay={payType:'sheet',sheet:{...s?.sheet,basic:row.basic,special:row.special},pf:row.epfCut,esi:row.esiCut,pin:''};
-      if(row.role)pay.role=row.role;if(row.branch)pay.branch=row.branch;
+    const newCode=()=>{let c;do c='TDSC-'+String(next++).padStart(3,'0');while(taken.has(norm(c)));return c};
+    for(const item of p.save){
+      const {row,s,pay}=item;
+      const rec={...(s||{code:'',role:'',department:'',phone:'',joinDate:'',monthlySalary:null,payRate:null,branch:'',shiftId:'',pt:false,access:'staff',breakup:null,active:true,createdAt:now}),
+        ...kept({code:row.code,role:row.role||null,department:row.department,phone:row.phone,joinDate:row.joinDate,branch:row.branch||null}),name:s&&!template?s.name:row.name,
+        payType:'sheet',sheet:{...s?.sheet,basic:pay.basic,special:pay.special,...(template&&{conv:pay.conv})},pf:pay.epfCut,esi:pay.esiCut,info:{...s?.info,...row.info},pin:row.pin||''};
+      delete rec.id;rec.code||=newCode();
       let id=s?.id;
-      if(id){const {id:_,...old}=s;await T.db.doc('staff/'+id).set({...old,...pay})}
-      else id=(await T.db.collection('staff').add({code:'TDSC-'+String(next++).padStart(3,'0'),name:row.name,role:'',department:'',phone:'',joinDate:'',monthlySalary:null,payRate:null,branch:'',shiftId:'',pt:false,access:'staff',breakup:null,active:true,createdAt:now,...pay})).id;
-      const k=key(id,M),rec={...P.extras.get(k),staffId:id,month:M,att:row.days,basic:row.basic,special:row.special,conv:row.conv,bonus:row.incentive,advPaid:row.advPaid,deposit:row.deposit,recover:row.recover,instalment:row.instalment,updatedAt:now};
-      await T.db.doc('payExtras/'+k).set(rec);P.extras.set(k,rec);done++;
-      $('upSave').textContent=`Saved ${done} of ${all.length}…`;
+      try{if(id)await T.db.doc('staff/'+id).set(rec);else id=(await T.db.collection('staff').add(rec)).id}
+      catch(e){
+        const why={mobile_taken:'someone else signs in with this Mobile Number',mobile_needed:'a 10-digit Mobile Number is needed for sign-in',invalid_record:'the details could not be saved'}[e?.code];
+        if(!why)throw e;
+        failed.push(`${row.name} (${why})`);continue;
+      }
+      if(row.pin)window.tdscHost.newPins.set(id,row.pin);
+      const month=monthEntry(item,template);
+      if(month){const k=key(id,M),x={...P.extras.get(k),staffId:id,month:M,...month,updatedAt:now};await T.db.doc('payExtras/'+k).set(x);P.extras.set(k,x)}
+      done++;$('upSave').textContent=`Saved ${done} of ${p.save.length}…`;
     }
-    P.up=null;closeEdit();note(`Saved ${done} staff for ${mName(M)}. Check the sheet below, then finalise.`);
-  }catch(e){P.up=null;closeEdit();note(`Saved ${done} of ${all.length} staff, then stopped (${e?.code||'error'}). Upload the file again to finish.`)}
-  draw();
+    finish(`Saved ${done} staff for ${mName(M)}.${failed.length?' Not saved: '+failed.join(', ')+'.':''} Check the sheet below, then finalise.`);
+  }catch(e){finish(`Saved ${done} of ${p.save.length} staff, then stopped (${e?.code||'error'}). Upload the file again to finish.`)}
 }
 async function setWorkDays(n,keep){
   const next={...P.wd};if(n>=1&&n<=31&&(keep||n!==autoWorkDays(P.month)))next[P.month]=n;else delete next[P.month];
@@ -352,9 +390,9 @@ function openEdit(sid){
   $('peBonus').focus();
 }
 const DAYF=[['P','Present'],['A','Absent'],['H','Half day'],['PL','Paid leave'],['UL','Unpaid leave'],['WO','Week off'],['HL','Holiday']];
-const PAYF=[['basic','Basic salary (full month, ₹)'],['special','Special pay (₹)'],['conv','Conveyance allowance (₹)'],['bonus','Incentive (₹)'],['advPaid','Advance salary paid with this salary (₹)'],['advance','Advance already given this month (₹)'],['deposit','Security deposit to cut (₹)'],['recover','Advance recovery (₹)']];
+const PAYF=[['basic','Basic salary (full month, ₹)'],['special','Special pay (₹)'],['conv','Conveyance allowance (₹)'],['bonus','Incentive (₹)'],['arrear','Arrear pay (₹)'],['advOpen','Old advance owed before this month (₹)'],['advPaid','Advance salary paid with this salary (₹)'],['advance','Advance already given this month (₹)'],['deposit','Security deposit to cut (₹)'],['recover','Advance recovery (₹)']];
 function openSheetEdit(s,x,r){
-  const auto=sheetDays(s,P.month).c,hint={basic:s.sheet?.basic,special:s.sheet?.special,conv:s.sheet?.conv,recover:rs(r2(r.advanceBefore+r.advanceGiven))+' owed'};
+  const auto=sheetDays(s,P.month).c,hint={basic:s.sheet?.basic,special:s.sheet?.special,conv:s.sheet?.conv,advOpen:r.advanceBefore,recover:rs(r2(r.advanceBefore+r.advanceGiven))+' owed'};
   const f=(id,label,v,ph,step)=>`<label>${label}<input id="${id}" type="number" min="0" step="${step}" inputmode="decimal" placeholder="${esc(ph??0)}" value="${esc(v??'')}"></label>`;
   $('pEdit').innerHTML=`<form id="peForm" class="peform" autocomplete="off"><h2>${esc(s.name)} · ${esc(mName(P.month))}</h2>
   <h3>Days</h3><p class="note">Empty boxes use the attendance marks, shown in grey.</p><div class="grid">${DAYF.map(([k,l])=>f('sd_'+k,l,x.att?.[k],auto[k],.5)).join('')}</div>
@@ -402,7 +440,8 @@ $('pAskYes').addEventListener('click',finalise);
 $('pCsv').addEventListener('click',()=>save('TDSC salary register '+P.month+'.csv',csv(rows().filter(r=>!r.sheet))));
 $('pXls').addEventListener('click',downloadSheet);
 $('pUp').addEventListener('click',()=>$('pUpF').click());
-$('pUpF').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f&&T)readUpload(f)});
+$('sUp').addEventListener('click',()=>$('pUpF').click());
+$('pUpF').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f&&T){if(T.S.view!=='salary')T.go('salary');readUpload(f)}});
 $('pWd').addEventListener('change',async e=>{try{await setWorkDays(num(e.target.value));note('')}catch(err){note('Could not save the working days ('+(err?.code||'error')+').')}e.target.blur();draw();if(P.up)drawUpload()});
 $('pAll').addEventListener('click',()=>{const l=rows().filter(r=>!r.noSalary);save('TDSC payslips '+P.month+'.html',slipFile(l,'TDSC payslips '+mName(P.month)))});
 $('view-salary').addEventListener('submit',e=>{if(e.target.id==='peForm'){e.preventDefault();saveEdit()}else if(e.target.id==='upForm'){e.preventDefault();saveUpload()}});
