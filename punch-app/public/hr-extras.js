@@ -17,7 +17,7 @@ const addDays=(d,n)=>{const x=parse(d);x.setDate(x.getDate()+n);return ymd(x)};
 const MONTHS=M=>{const [y,m]=M.split('-').map(Number);return new Date(y,m,0).getDate()};
 
 const R0={branches:[],otOn:true,otMult:1.5,otMin:30,fineOn:false,lateGrace:10,lateFree:3,lateFineDay:50,lateFineMin:0,earlyGrace:10,earlyFineDay:50,earlyFineMin:0,
-  holidayPaidDaily:true,pfRate:12,pfEr:12,pfCap:15000,esiRate:0.75,esiEr:3.25,esiLimit:21000,ptAmt:200,ptMin:15000};
+  holidayPaidDaily:true,pfRate:12,pfEr:12,pfCap:15000,esiRate:0.75,esiEr:3.25,esiLimit:21000,ptAmt:200,ptMin:15000,...window.tdscSheet.RATES};
 const SH0={id:'',name:'General',start:'09:00',end:'18:00',break:60,grace:''};
 const X={notes:new Map(),rules:{...R0},shifts:new Map(),roster:{},hol:new Map(),payments:new Map(),docs:new Map(),reviews:new Map()};
 window.tdscX=X;
@@ -41,6 +41,7 @@ let T=null,db=null,assets=null,dl=null,started=false;
 const rosterSubs={};X.watchRoster=M=>watchRoster(M);
 const loaders={};
 function loadLib(src,name){return loaders[src]||(loaders[src]=new Promise((ok,no)=>{if(name&&window[name])return ok(window[name]);const s=document.createElement('script');s.src=src;s.onload=()=>(!name||window[name])?ok(window[name]):no(new Error('missing'));s.onerror=()=>{delete loaders[src];no(new Error('load'))};document.head.appendChild(s)}))}
+X.loadLib=loadLib;
 function say(id,t){const b=$(id);if(!b)return;b.textContent=t||'';b.style.display=t?'block':'none'}
 const opts=(sel,html,keep)=>{if(sel.dataset.h!==html){const v=sel.value;sel.innerHTML=html;sel.dataset.h=html;if([...sel.options].some(o=>o.value===v))sel.value=v}};
 const brOpts=()=>'<option value="">All branches</option>'+X.rules.branches.map(b=>`<option>${esc(b)}</option>`).join('');
@@ -235,8 +236,8 @@ function ledger(){
   const P=window.tdscPay?.P;const out=new Map();
   for(const s of T.staffList(true))out.set(s.id,{s,earned:0,paid:0,adv:0,last:''});
   if(P){for(const r of P.payroll.values()){const o=out.get(r.staffId);if(o)o.earned+=num(r.net)}
-    for(const x of P.extras.values()){const o=out.get(x.staffId);if(o)o.adv+=num(x.advance)}
-    for(const r of P.payroll.values()){const o=out.get(r.staffId);if(o)o.adv-=num(r.advanceRecovered)}}
+    for(const x of P.extras.values()){const o=out.get(x.staffId);if(o)o.adv+=num(x.advance)+num(x.advPaid)}
+    for(const r of P.payroll.values()){const o=out.get(r.staffId);if(o)o.adv-=num(r.advanceRecovered)-num(r.advanceUntracked)}}
   for(const p of X.payments.values()){const o=out.get(p.staffId);if(!o)continue;if(p.kind==='salary')o.paid+=num(p.amount);if(p.date>o.last)o.last=p.date}
   return out;
 }
@@ -322,7 +323,7 @@ async function excel(){
   const R=report(),wb=XL.utils.book_new(),add=(name,rows)=>XL.utils.book_append_sheet(wb,XL.utils.json_to_sheet(rows.length?rows:[{Note:'Nothing for this month'}]),name);
   add('Summary',R.per.map(({s,c,p})=>({'Staff ID':s.code,Name:s.name,Branch:s.branch||'',Present:c.P,Late:c.LT,'Half day':c.H,Absent:c.A,Leave:c.L,'Weekly off':c.WO,Holiday:c.HL,'Not marked':c.none,'Late days':c.late,'Left early days':c.early,'Overtime hours':Math.round(c.ot/6)/10,'Hours worked':Math.round(c.worked/6)/10,'Net pay':p?.net??''})));
   add('Attendance register',R.per.map(({s})=>{const o={'Staff ID':s.code,Name:s.name};for(let d=1;d<=R.n;d++){const m=T.markOf(R.M+'-'+pad(d),s.id);o[d]=m?(m.s==='L'?(m.half?'½':'')+m.lt:m.s)+(m.in?' '+m.in+(m.out?'-'+m.out:''):''):''}return o}));
-  add('Payroll',R.payRows.map(r=>({'Staff ID':r.code,Name:r.name,Branch:r.branch||'','Pay type':r.payType||'monthly','Base pay':r.gross,'Loss of pay':r.lopAmount,'Overtime pay':r.otPay||0,Bonus:r.bonus,'Late fine':r.lateFine||0,'Early fine':r.earlyFine||0,PF:r.pf||0,ESI:r.esi||0,'Professional tax':r.pt||0,'Other deduction':r.otherDeduction,'Advance recovered':r.advanceRecovered,'Net pay':r.net,Status:r.final?'Final':'Draft'})));
+  add('Payroll',R.payRows.map(r=>({'Staff ID':r.code,Name:r.name,Branch:r.branch||'','Pay type':r.payType||'monthly','Base pay':r.gross,'Loss of pay':r.lopAmount,Allowances:r.allowances||0,'Overtime pay':r.otPay||0,Bonus:r.bonus,'Late fine':r.lateFine||0,'Early fine':r.earlyFine||0,PF:r.pf||0,ESI:r.esi||0,'Professional tax':r.pt||0,'Other deduction':r.otherDeduction,'Security deposit':r.sheet?.deposit||0,'Advance recovered':r.advanceRecovered,'Net pay':r.net,Status:r.final?'Final':'Draft'})));
   add('PF ESI PT',R.payRows.filter(r=>r.pf||r.esi||r.pt).map(r=>({'Staff ID':r.code,Name:r.name,'PF employee':r.pf||0,'PF employer':r.pfEr||0,'ESI employee':r.esi||0,'ESI employer':r.esiEr||0,'Professional tax':r.pt||0})));
   const lv=[];for(const r of (window.tdscLeave?.reqs.values()||[]))if(r.from<=R.M+'-31'&&r.to>=R.M+'-01')lv.push({Name:T.staff.get(r.employeeId)?.name||'Former staff',Type:r.type,From:r.from,To:r.to,Days:r.days,Status:r.status,Reason:r.reason||''});
   add('Leave',lv);
@@ -338,7 +339,7 @@ $('rpBranch').addEventListener('change',drawReports);$('rpXlsx').addEventListene
 
 /* ================= Settings ================= */
 let stDirty=false,stBr=null;const STRS=['coName','coAddr','coGstin'];
-const NUMS=['otMult','otMin','lateGrace','lateFree','lateFineDay','lateFineMin','earlyGrace','earlyFineDay','earlyFineMin','pfRate','pfEr','pfCap','esiRate','esiEr','esiLimit','ptAmt','ptMin'],BOOLS=['otOn','fineOn','holidayPaidDaily'];
+const NUMS=['otMult','otMin','lateGrace','lateFree','lateFineDay','lateFineMin','earlyGrace','earlyFineDay','earlyFineMin','pfRate','pfEr','pfCap','esiRate','esiEr','esiLimit','ptAmt','ptMin','shDa','shHra','shEpf','shEsi','shAdm'],BOOLS=['otOn','fineOn','holidayPaidDaily'];
 function fillSettings(){
   const R=X.rules;for(const k of STRS)$('st_'+k).value=R[k]||'';for(const k of NUMS)$('st_'+k).value=R[k];for(const k of BOOLS)$('st_'+k).checked=!!R[k];stBr=[...R.branches];drawBranches();
 }
@@ -531,7 +532,7 @@ async function personXlsx(){
   const c=monthStats(s,M),wb=XL.utils.book_new();
   XL.utils.book_append_sheet(wb,XL.utils.json_to_sheet([{Name:s.name,'Staff ID':s.code,Month:mName(M),Present:c.P,Absent:c.A,'Half day':c.H,'Paid leave':c.PL,'Unpaid leave':c.LWP,'Week off':c.WO,Holiday:c.HL,'Late days':c.late,'Overtime (h)':Math.round(c.ot/6)/10}]),'Summary');
   XL.utils.book_append_sheet(wb,XL.utils.json_to_sheet(rows),'Attendance');
-  const pay=window.tdscPay;if(pay){const r=pay.P.payroll.get(pay.key(s.id,M))||pay.calc(s,M);XL.utils.book_append_sheet(wb,XL.utils.json_to_sheet([{'Base pay':r.gross,'Loss of pay':r.lopAmount,Overtime:r.otPay||0,Bonus:r.bonus,Fines:num(r.lateFine)+num(r.earlyFine),PF:r.pf||0,ESI:r.esi||0,'Professional tax':r.pt||0,'Advance recovered':r.advanceRecovered,'Net pay':r.net}]),'Salary')}
+  const pay=window.tdscPay;if(pay){const r=pay.P.payroll.get(pay.key(s.id,M))||pay.calc(s,M);XL.utils.book_append_sheet(wb,XL.utils.json_to_sheet([{'Base pay':r.gross,'Loss of pay':r.lopAmount,Allowances:r.allowances||0,Overtime:r.otPay||0,Bonus:r.bonus,Fines:num(r.lateFine)+num(r.earlyFine),PF:r.pf||0,ESI:r.esi||0,'Professional tax':r.pt||0,'Security deposit':r.sheet?.deposit||0,'Advance recovered':r.advanceRecovered,'Net pay':r.net}]),'Salary')}
   try{await dl.save({filename:`${s.name} ${M} attendance.xlsx`,data:new Blob([XL.write(wb,{bookType:'xlsx',type:'array'})])});say('psMsg','')}catch(e){if(e?.code!=='declined')say('psMsg','Could not save the report ('+err(e)+').')}
 }
 $('view-home').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!T)return;
