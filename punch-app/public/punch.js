@@ -64,6 +64,7 @@ const MESSAGES = {
   wrong_qr: 'That is not the QR code of your office. Scan the poster at your own office.',
   device_not_approved: 'This is not the phone you usually punch from. A request was sent to your admin. Try again after they approve this phone.',
   offline: 'No connection to the server. Check your internet and try again.',
+  storage_unavailable: 'The database did not answer, so this was not saved. Wait a minute and try again.',
 };
 
 function explain(err) {

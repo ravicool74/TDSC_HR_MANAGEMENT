@@ -10,9 +10,9 @@ const MAX_FILES_BYTES = 35 * 1024 * 1024;
 const PUNCH_FIELDS = ['staff_id', 'name', 'kind', 'ok', 'reason', 'at', 'place', 'address', 'lat', 'lng', 'accuracy', 'distance', 'match_percent'];
 
 /** Everything except the main admin's login and who is signed in. */
-function createBackup(db, now) {
+function createBackup(db, now, { files = true } = {}) {
   const { total } = db.prepare('SELECT COALESCE(SUM(LENGTH(data)), 0) AS total FROM blobs').get();
-  const withFiles = total <= MAX_FILES_BYTES;
+  const withFiles = files && total <= MAX_FILES_BYTES;
   return {
     app: 'tdsc-hr',
     version: VERSION,
@@ -61,4 +61,4 @@ function restoreBackup(db, backup) {
   });
 }
 
-module.exports = { createBackup, restoreBackup };
+module.exports = { createBackup, restoreBackup, MAX_FILES_BYTES };
