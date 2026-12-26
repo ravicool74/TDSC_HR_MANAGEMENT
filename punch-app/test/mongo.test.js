@@ -175,13 +175,16 @@ test('a password kept apart signs in, whatever characters it has', options, asyn
   const { records } = await setup(t);
   const password = 'p@ss:/$& %1';
   await records.command({ createUser: 'hr', pwd: password, roles: ['readWrite'] });
-  t.after(() => records.command({ dropUser: 'hr' }));
   const dbName = records.databaseName;
   const link = new URL(URI);
   link.username = 'hr';
   link.searchParams.set('authSource', dbName);
-  await (await openMongo(openDatabase(':memory:'), withPassword(link.href, password), { dbName })).close();
-  await assert.rejects(openMongo(openDatabase(':memory:'), withPassword(link.href, 'wrong'), { dbName }), /Authentication failed/);
+  try {
+    await (await openMongo(openDatabase(':memory:'), withPassword(link.href, password), { dbName })).close();
+    await assert.rejects(openMongo(openDatabase(':memory:'), withPassword(link.href, 'wrong'), { dbName }), /Authentication failed/);
+  } finally {
+    await records.command({ dropUser: 'hr' });
+  }
 });
 
 test('a wrong connection link stops the start without showing the password', async () => {
