@@ -109,10 +109,12 @@ function renderToday(){
 
 /* ---------- render: staff ---------- */
 function renderStaff(){
-  const all=staffList(true),showOff=$('sShowOff').checked;
+  const every=staffList(true),gone=every.filter(s=>s.deletedOn),showDel=$('sShowDel').checked&&gone.length>0;
+  const all=showDel?gone:every.filter(s=>!s.deletedOn),showOff=showDel||$('sShowOff').checked,admin=XX()?.auth.role==='admin';
+  $('sShowDelL').hidden=!gone.length;
   const q=$('sSearch').value.trim().toLowerCase();
   const act=all.filter(s=>s.active!==false);
-  $('sCount').textContent=`${act.length} working staff`+(all.length>act.length?` · ${all.length-act.length} inactive`:'');
+  $('sCount').textContent=showDel?`${gone.length} deleted staff`:`${act.length} working staff`+(all.length>act.length?` · ${all.length-act.length} inactive`:'');
   const roles=new Set(),depts=new Set();all.forEach(s=>{s.role&&roles.add(s.role);s.department&&depts.add(s.department)});
   $('roles').innerHTML=[...roles].map(r=>`<option value="${esc(r)}">`).join('');
   $('depts').innerHTML=[...depts].map(r=>`<option value="${esc(r)}">`).join('');
@@ -122,7 +124,7 @@ function renderStaff(){
   const total=act.reduce((a,s)=>a+((s.payType||'monthly')==='monthly'?Number(s.monthlySalary||0):0),0);
   const payTxt=s=>{const t=s.payType||'monthly';if(t==='sheet')return s.sheet?.basic!=null?money(s.sheet.basic)+' basic':'';if(t==='monthly')return s.monthlySalary!==''&&s.monthlySalary!=null?money(s.monthlySalary)+' a month':'';return s.payRate!=null&&s.payRate!==''?money(s.payRate)+' '+({daily:'a day',hourly:'an hour',weekly:'a week'}[t]):''};
   $('sList').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>ID</th><th>Name</th><th>Designation</th><th>Department</th><th>Branch</th><th>Phone</th><th>Joined</th><th style="text-align:end">Pay</th><th></th></tr></thead><tbody>${
-    rows.map(s=>`<tr class="${s.active===false?'off':''}"><td>${esc(s.code)}</td><td><b>${esc(s.name)}</b>${s.active===false?' <span class="tag">Inactive</span>':''}<br><small class="note">${esc(XX().ROLES[s.access||'staff'])} · ${s.hasPin&&s.phone?'login ready':'<span class="warn">no login: add mobile and PIN</span>'} · ${s.hasFace?'face registered':'<span class="warn">face not registered</span>'}</small></td><td>${esc(s.role)}</td><td>${esc(s.department)}</td><td>${esc(s.branch)}</td><td>${esc(s.phone)}</td><td>${s.joinDate?esc(parse(s.joinDate).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})):''}</td><td class="num">${esc(payTxt(s))}</td><td><div class="row"><button class="btn" data-edit="${esc(s.id)}">Edit</button><button class="btn" data-cal="${esc(s.id)}">Calendar</button><button class="btn" data-prof="${esc(s.id)}">Documents and reviews</button><button class="btn" data-face="${esc(s.id)}">${s.hasFace?'Face':'Register face'}</button><button class="btn" data-facelink="${esc(s.id)}">Send face link</button><button class="btn" data-share="${esc(s.id)}">Send login</button></div></td></tr>`).join('')
+    rows.map(s=>`<tr class="${s.active===false?'off':''}"><td>${esc(s.code)}</td><td><b>${esc(s.name)}</b>${s.active===false?` <span class="tag">${s.deletedOn?'Deleted':'Inactive'}</span>`:''}<br><small class="note">${esc(XX().ROLES[s.access||'staff'])} · ${s.hasPin&&s.phone?'login ready':'<span class="warn">no login: add mobile and PIN</span>'} · ${s.hasFace?'face registered':'<span class="warn">face not registered</span>'}</small></td><td>${esc(s.role)}</td><td>${esc(s.department)}</td><td>${esc(s.branch)}</td><td>${esc(s.phone)}</td><td>${s.joinDate?esc(parse(s.joinDate).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})):''}</td><td class="num">${esc(payTxt(s))}</td><td><div class="row">${s.deletedOn?`<button class="btn" data-cal="${esc(s.id)}">Calendar</button>${admin?`<button class="btn" data-srestore="${esc(s.id)}">Restore</button>`:''}`:`<button class="btn" data-edit="${esc(s.id)}">Edit</button><button class="btn" data-cal="${esc(s.id)}">Calendar</button><button class="btn" data-prof="${esc(s.id)}">Documents and reviews</button><button class="btn" data-face="${esc(s.id)}">${s.hasFace?'Face':'Register face'}</button><button class="btn" data-facelink="${esc(s.id)}">Send face link</button><button class="btn" data-share="${esc(s.id)}">Send login</button>${admin?`<button class="btn danger" data-sdel="${esc(s.id)}">Delete</button>`:''}`}</div></td></tr>`).join('')
   }</tbody></table></div><p class="note">Monthly salaries for working staff: <b>${esc(money(total))}</b>${act.some(s=>(s.payType||'monthly')!=='monthly')?' (everyone else is worked out in the Salary tab)':''}</p>`;
 }
 function nextCode(){
@@ -242,7 +244,15 @@ document.addEventListener('change',e=>{
     writeMarks(date,{[id]:m});
   }
 });
-$('sSearch').oninput=renderStaff;$('sShowOff').onchange=renderStaff;
+$('sSearch').oninput=renderStaff;$('sShowOff').onchange=$('sShowDel').onchange=renderStaff;
+let delId='';
+$('sList').addEventListener('click',e=>{
+  const del=e.target.closest('[data-sdel]'),back=e.target.closest('[data-srestore]');
+  if(del){const s=staff.get(delId=del.dataset.sdel);$('sDelT').textContent=`Delete ${s.name} (${s.code})? Their login and face are removed. Past attendance, salary and payments stay in the records.`;$('sDelAsk').classList.add('on');$('sDelAsk').scrollIntoView({block:'center'});$('sDelNo').focus({preventScroll:true})}
+  else if(back){const {id,hasPin,hasFace,deletedOn,...rec}=staff.get(back.dataset.srestore);saveStaff({...rec,active:true},id)}
+});
+$('sDelNo').onclick=()=>$('sDelAsk').classList.remove('on');
+$('sDelYes').onclick=async()=>{$('sDelAsk').classList.remove('on');try{await db.doc('staff/'+delId).delete();banner('')}catch(e){banner('Could not delete ('+(e?.code||'error')+').')}};
 $('sAdd').onclick=()=>openForm(null);
 $('fCancel').onclick=closeForm;
 $('fDel').onclick=()=>$('fDelAsk').classList.add('on');

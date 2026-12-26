@@ -123,9 +123,9 @@ X.drawDetails=(s,body)=>{
     ${seen?`<p class="note">Last location is from the punch on ${esc(seen.when)}. The app does not follow anyone between punches.</p>`:''}
     <p class="dt-msg" id="dtMsg" role="status">${esc(DT.msg)}</p>
     ${admin?SECTIONS.map(([id,title,sec])=>`<details class="dt" data-dt="${id}"${DT.open.has(id)?' open':''}><summary>${esc(title)}</summary><form data-dtform="${id}" autocomplete="off"><div class="grid">${sec.html(s)}</div>${sec.note?`<p class="note">${esc(sec.note)}</p>`:''}${id==='modes'?DEVICE(s):''}<button class="btn pri" type="submit">Save</button></form></details>`).join('')+`
-    <div class="ps-acts" style="margin-top:16px"><button class="btn" type="button" data-pstab="notes">Documents and notes</button>${s.active===false?'':`<button class="btn" type="button" data-face="${esc(s.id)}">${s.hasFace?'Face':'Register face'}</button><button class="btn" type="button" data-facelink="${esc(s.id)}">Send face link</button>`}<button class="btn" type="button" id="dtPin">New login PIN</button><button class="btn" type="button" id="dtOff">${s.active===false?'Make active':'Make inactive'}</button><button class="btn danger" type="button" id="dtDel">Delete staff</button></div>
+    <div class="ps-acts" style="margin-top:16px"><button class="btn" type="button" data-pstab="notes">Documents and notes</button>${s.active===false?'':`<button class="btn" type="button" data-face="${esc(s.id)}">${s.hasFace?'Face':'Register face'}</button><button class="btn" type="button" data-facelink="${esc(s.id)}">Send face link</button>`}${s.deletedOn?'':'<button class="btn" type="button" id="dtPin">New login PIN</button>'}<button class="btn" type="button" id="dtOff">${s.deletedOn?'Restore':s.active===false?'Make active':'Make inactive'}</button>${s.deletedOn?'':'<button class="btn danger" type="button" id="dtDel">Delete staff</button>'}</div>
     ${DT.login?`<div class="box"><textarea readonly id="dtLogin" aria-label="Login message">${esc(DT.login)}</textarea><p>${link(`https://wa.me/91${ph}?text=${encodeURIComponent(DT.login)}`,'Send on WhatsApp')}</p></div>`:''}
-    ${DT.ask?`<div class="dlg on"><span>Delete ${esc(s.name)}? Their login and face are removed. Attendance marks stay in the records.</span><button class="btn danger" type="button" id="dtDelYes">Yes, delete</button><button class="btn" type="button" id="dtDelNo">Keep</button></div>`:''}`
+    ${DT.ask?`<div class="dlg on"><span>Delete ${esc(s.name)}? Their login and face are removed. Past attendance, salary and payments stay in the records.</span><button class="btn danger" type="button" id="dtDelYes">Yes, delete</button><button class="btn" type="button" id="dtDelNo">Keep</button></div>`:''}`
     :isSelf(s)?facts||'<p class="note">Your admin has not filled in your details yet.</p>':''}</div>`;
 };
 const isSelf=s=>s.id===X.auth.sid;
@@ -163,7 +163,7 @@ sec.addEventListener('click',async e=>{
       await saveStaff(s,{pin});host.newPins.set(s.id,pin);
       DT.login=`Hello ${s.name}, here is your ${tdscCompany()} attendance app.\nOpen: ${location.origin}\nSign in with mobile number ${ph} and PIN ${pin}.`;say('New PIN made. The old one no longer works. Send this message now, because the PIN is not shown again.');redrawPerson();
     }
-    else if(b.id==='dtOff'){const on=s.active===false;await saveStaff(s,{active:on});say(on?'Made active.':'Made inactive. They can no longer sign in or punch.');redrawPerson()}
+    else if(b.id==='dtOff'){const on=s.active===false;await saveStaff(s,{active:on,...(on&&{deletedOn:undefined})});say(on?'Made active.':'Made inactive. They can no longer sign in or punch.');redrawPerson()}
     else if(b.id==='dtDel'){DT.ask=true;redrawPerson()}
     else if(b.id==='dtDelNo'){DT.ask=false;redrawPerson()}
     else if(b.id==='dtDelYes'){await db.doc('staff/'+s.id).delete();T.staff.delete(s.id);T.go('home')}
@@ -294,7 +294,7 @@ $('hAlerts').addEventListener('click',async e=>{const b=e.target.closest('button
     else if(b.dataset.doc){U.openPerson(b.dataset.doc);U.Pn.tab='notes';T.render()}
   }catch(er){b.textContent=why(er)}});
 /** Once the person is saved as staff, their request has been dealt with. */
-function clearJoined(){for(const j of D.joins.values())if([...T.staff.values()].some(s=>U.digits(s.phone)===j.phone)){D.joins.delete(j.id);db.doc('joinRequests/'+j.id).delete().catch(()=>{})}}
+function clearJoined(){for(const j of D.joins.values())if([...T.staff.values()].some(s=>!s.deletedOn&&U.digits(s.phone)===j.phone)){D.joins.delete(j.id);db.doc('joinRequests/'+j.id).delete().catch(()=>{})}}
 
 /* ================= More settings ================= */
 const MS={del:false};
@@ -328,7 +328,7 @@ $('moreSettings').addEventListener('submit',async e=>{e.preventDefault();const f
     if(k==='cf')await saveRules({customFields:[...(X.rules.customFields||[]),{id:'c'+uid(),label:f.label.value.trim(),type:f.type.value}]});
     else if(k==='br')await saveRules({breaks:[...(X.rules.breaks||[]),{id:uid(),name:f.name.value.trim(),min:num(f.min.value),paid:f.paid.checked,shift:f.shift.value}]});
     else if(k==='wipe'){if(f.sure.value.trim()!=='DELETE'){redrawMore('Type DELETE in capital letters to confirm.');return}
-      MS.del=false;let n=0;for(const s of T.staffList(true)){await db.doc('staff/'+s.id).delete();n++}redrawMore(`Deleted ${n} staff.`);return}
+      MS.del=false;let n=0;for(const s of T.staffList(true)){await host.api('DELETE',`/api/db/staff/${s.id}?forever=1`);n++}host.refresh('staff');redrawMore(`Deleted ${n} staff.`);return}
     redrawMore('Saved.');
   }catch(er){redrawMore(why(er))}});
 $('setMenu').addEventListener('click',e=>{const b=e.target.closest('[data-jump]');if(b)$(b.dataset.jump).scrollIntoView({block:'start'})});
@@ -377,7 +377,7 @@ const REPORTS=[
 const reportOf=id=>REPORTS.flatMap(g=>g[1]).find(r=>r[0]===id);
 function reportData(){
   const [id,title,make,kind]=reportOf($('rlPick').value),M=U.RP.month,br=$('rpBranch').value,dept=$('rlDept').value,day=$('rlDay').value||todayStr(),n=daysIn(M);
-  const staff=U.staffIn(br,true).filter(s=>(!dept||s.department===dept)&&(kind==='now'||s.active!==false||[...Array(n)].some((_,i)=>T.markOf(M+'-'+pad(i+1),s.id))));
+  const staff=U.staffIn(br,true).filter(s=>(!dept||s.department===dept)&&(kind==='now'?!s.deletedOn:s.active!==false||[...Array(n)].some((_,i)=>T.markOf(M+'-'+pad(i+1),s.id))));
   // Everyone in the branch and department, so records of people who have since left still count.
   const ids=new Set(U.staffIn(br,true).filter(s=>!dept||s.department===dept).map(s=>s.id));
   const c={M,br,dept,day,staff,ids,dates:[...Array(n)].map((_,i)=>M+'-'+pad(i+1))};
