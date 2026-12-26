@@ -249,6 +249,28 @@ test('deleting staff ends the login, frees the number and keeps the punch log', 
   assert.equal((await admin('GET', '/api/punches?date=2026-12-25')).punches[0].name, 'Asha');
 });
 
+test('deleted staff stay in past records, and can be restored', async (t) => {
+  const { admin, id, punch, client } = await setup(t);
+  await punch();
+  const read = async (col) => (await admin('GET', `/api/db/${col}`)).docs;
+  const person = async () => (await read('staff')).find((d) => d.id === id)?.data;
+  const before = await person();
+  const marks = await read('attendance');
+  await admin('PUT', '/api/db/payments/p1', { staffId: id, amount: 500, date: '2026-12-25', kind: 'salary' });
+  assert.equal((await admin('DELETE', `/api/db/staff/${id}`)).status, 200);
+  assert.deepEqual(await person(), { ...before, active: false, deletedOn: '2026-12-25', hasPin: false, hasFace: false });
+  assert.deepEqual(await read('attendance'), marks);
+  assert.equal((await read('payments')).length, 1);
+
+  const { hasPin, hasFace, ...rest } = await person();
+  assert.equal((await admin('PUT', `/api/db/staff/${id}`, { ...rest, active: true, pin: '222222' })).status, 200);
+  assert.equal((await person()).deletedOn, undefined);
+  assert.equal((await client()('POST', '/api/login', { mobile: '9000000001', pin: '222222' })).status, 200);
+
+  await admin('DELETE', `/api/db/staff/${id}?forever=1`);
+  assert.equal(await person(), undefined);
+});
+
 test('bad records are refused', async (t) => {
   const { admin, id } = await setup(t);
   const bad = [

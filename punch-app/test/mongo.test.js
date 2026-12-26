@@ -61,7 +61,7 @@ test('records, PINs, files and sign-ins are all there after a restart', options,
   assert.equal((await first.signIn()).status, 200);
   const { id } = await first.call('POST', '/api/db/staff', staff());
   const gone = await first.call('POST', '/api/db/staff', staff({ name: 'Gone', phone: '9000000002' }));
-  await first.call('DELETE', `/api/db/staff/${gone.id}`);
+  await first.call('DELETE', `/api/db/staff/${gone.id}?forever=1`);
   const file = await first.call('POST', '/api/files', PDF, FILE);
   const unwanted = await first.call('POST', '/api/files', PDF, FILE);
   await first.stop();

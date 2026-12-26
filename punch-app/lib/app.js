@@ -118,6 +118,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
   /** PINs live apart from the staff record, hashed, and are never sent back to a browser. */
   async function saveStaff(id, { pin, hasPin, hasFace, ...data }) {
     check('staff', id, data);
+    if (data.active !== false) delete data.deletedOn;
     const hash = pin ? (need(/^\d{6}$/.test(pin), 'bad_pin'), await hashPin(pin)) : null;
     const mobile = digits(data.phone);
     const signsIn = data.active !== false && (hash || auth.savedPin(id));
@@ -293,12 +294,16 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     store.set(col, id, next);
     return {};
   });
-  route('DELETE', /^\/api\/db\/(\w+)\/([\w-]+)$/, OFFICE, ({ user, params: [name, id] }) => {
+  route('DELETE', /^\/api\/db\/(\w+)\/([\w-]+)$/, OFFICE, ({ user, params: [name, id], query }) => {
     const col = collection(name);
     // Removing a whole day would take other branches' marks with it.
     if (!policy.canWrite(user, col) || (user.role !== 'admin' && col === 'attendance')) throw new HttpError(403, 'not_allowed');
     checkBranch(user, col, store.get(col, id));
-    store.remove(col, id);
+    const person = col === 'staff' && store.get(col, id);
+    // Past attendance, salary and reports still need the person's details, so the record stays, marked as deleted.
+    if (person && !person.officeUser && query.get('forever') !== '1') {
+      store.set(col, id, { ...person, active: false, deletedOn: attendance.istDate(now()) });
+    } else store.remove(col, id);
     if (col === 'staff') removeStaff(id);
     return {};
   });

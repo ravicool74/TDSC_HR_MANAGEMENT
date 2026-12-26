@@ -42,7 +42,7 @@ function holidays(M){
 const daysIn=M=>{const [y,m]=M.split('-').map(Number);return new Date(y,m,0).getDate()};
 function autoWorkDays(M,s){const hol=holidays(M);let w=0;for(let d=1;d<=daysIn(M);d++)if(!isOff(M+'-'+pad(d),hol,s))w++;return w}
 const workDays=(M,s)=>num(P.wd[M])||autoWorkDays(M,s);
-const notEmployed=(s,ds)=>(s.joinDate&&ds<s.joinDate)||(s.info?.leaveDate&&ds>s.info.leaveDate);
+const notEmployed=(s,ds)=>(s.joinDate&&ds<s.joinDate)||(s.info?.leaveDate&&ds>s.info.leaveDate)||(s.deletedOn&&ds>s.deletedOn);
 /* The month's day counts for the salary sheet. Unmarked Sundays and holidays count as off. */
 function sheetDays(s,M){
   const c={P:0,A:0,H:0,PL:0,UL:0,WO:0,HL:0},hol=holidays(M);let none=0,pre=0;
@@ -139,7 +139,7 @@ function rows(M=P.month,br=P.branch){
     if(fin){if(!br||fin.branch===br||(!fin.branch&&s.branch===br))out.push({...fin,final:true});continue}
     if(s.active===false&&!P.off)continue;
     if(br&&s.branch!==br)continue;
-    if(s.joinDate&&s.joinDate>M+'-31')continue;
+    if((s.joinDate&&s.joinDate>M+'-31')||(s.deletedOn&&s.deletedOn<M+'-01'))continue;
     out.push(calc(s,M));
   }
   for(const [k,f] of P.payroll)if(f.month===M&&!T.staff.has(f.staffId)&&(!br||f.branch===br))out.push({...f,final:true}); // deleted staff
@@ -265,13 +265,14 @@ async function readUpload(file){
 }
 /* Works out what saving the file would do. Every row ends up in `save` or, with the reason, in `skip`. */
 function planUpload(){
-  const M=P.month,wd=P.up.wd||workDays(M),all=T.staffList(true),byName=new Map(),byCode=new Map(all.map(s=>[norm(s.code),s]));
+  const M=P.month,wd=P.up.wd||workDays(M),people=T.staffList(true),all=people.filter(s=>!s.deletedOn),gone=new Set(people.filter(s=>s.deletedOn).map(s=>norm(s.code))),byName=new Map(),byCode=new Map(all.map(s=>[norm(s.code),s]));
   for(const s of all){const k=norm(s.name);byName.set(k,[...(byName.get(k)||[]),s])}
   const inFile=new Set(P.up.rows.map(r=>byCode.get(norm(r.code||''))?.id)),used=new Set(),codes=new Set(),phones=new Set();
   const out={save:[],skip:[],differ:[],wd,net:0,paid:0,compared:0};
   for(const row of P.up.rows){
     const skip=why=>out.skip.push(`${row.name}: ${why}`),code=norm(row.code||'');
     if(row.errors?.length){skip(row.errors.join('; '));continue}
+    if(code&&gone.has(code)){skip('Staff ID '+row.code+' belongs to deleted staff. Restore them in the Staff tab, or use a new ID');continue}
     if(code&&codes.has(code)){skip('Staff ID '+row.code+' is used twice in the file');continue}
     const same=(byName.get(norm(row.name))||[]).filter(s=>!inFile.has(s.id)),s=byCode.get(code)||(same.length===1?same[0]:null),me=s?.id||code||norm(row.name);
     if(!s&&same.length>1){skip('more than one person has this name, so add the Staff ID');continue}

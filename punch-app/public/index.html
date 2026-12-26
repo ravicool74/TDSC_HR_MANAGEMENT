@@ -209,10 +209,15 @@
       <div class="row">
         <input type="search" id="sSearch" placeholder="Search name, ID, role" aria-label="Search staff directory">
         <label class="chk"><input type="checkbox" id="sShowOff"> Show inactive</label>
+        <label class="chk" id="sShowDelL" hidden><input type="checkbox" id="sShowDel"> Show deleted</label>
         <a class="btn dl" href="tdsc-staff-template.xlsx" download="TDSC staff template.xlsx">Download Excel template</a>
         <button class="btn" id="sUp">Upload staff Excel</button>
         <button class="btn pri" id="sAdd">Add staff</button>
       </div>
+    </div>
+    <div class="dlg" id="sDelAsk" role="alertdialog" aria-labelledby="sDelT"><span id="sDelT"></span>
+      <button class="btn danger" type="button" id="sDelYes">Yes, delete</button>
+      <button class="btn" type="button" id="sDelNo">Keep</button>
     </div>
     <form id="form" autocomplete="off">
       <h2 id="fTitle">Add staff</h2>
@@ -253,7 +258,7 @@
         <button class="btn" type="button" id="fCancel">Cancel</button>
         <button class="btn danger" type="button" id="fDel" hidden>Delete</button>
       </div>
-      <div class="dlg" id="fDelAsk">Delete this staff member? Their attendance marks stay in the records.
+      <div class="dlg" id="fDelAsk">Delete this staff member? Their login and face are removed. Past attendance, salary and payments stay in the records.
         <button class="btn danger" type="button" id="fDelYes">Yes, delete</button>
         <button class="btn" type="button" id="fDelNo">Keep</button>
       </div>
