@@ -11,7 +11,12 @@
 #phoneBox h2 { margin: 0 0 10px; }
 #phoneBox p { overflow-wrap: anywhere; }
 #phoneBox .btn { width: 100%; margin-top: 8px; }
-#phoneBox .steps { margin: 0 0 8px; padding-left: 22px; display: grid; gap: 10px; }
+.get-app { padding-block: 24px; }
+.get-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+.get-grid .btn { display: flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
+:is(#phoneBox, .get-app) .steps { margin: 0 0 8px; padding-left: 22px; display: grid; gap: 10px; }
+.get-app h2 { margin: 0 0 14px; }
+.get-app .steps { margin-top: 16px; }
 
 .camera { position: relative; aspect-ratio: 3 / 4; max-height: 68dvh; margin: 0 auto 14px; border-radius: 18px; overflow: hidden; background: #0b1511; }
 .camera video { width: 100%; height: 100%; object-fit: cover; display: block; }

@@ -61,7 +61,7 @@ async function setup(t) {
     return as('POST', '/api/punch/finish', { challengeId: s.challengeId, front: 'a', turned: ['turned'], ...HERE, ...over });
   };
   const markOf = async (date, who = id) => (await admin('GET', '/api/db/attendance')).docs.find((d) => d.id === date)?.data.marks[who];
-  return { admin, staff, client, signIn, addStaff, punch, time, id, other, markOf };
+  return { base, admin, staff, client, signIn, addStaff, punch, time, id, other, markOf };
 }
 
 test('a punch reaches the attendance register with place, distance and match', async (t) => {
@@ -269,6 +269,15 @@ test('deleted staff stay in past records, and can be restored', async (t) => {
 
   await admin('DELETE', `/api/db/staff/${id}?forever=1`);
   assert.equal(await person(), undefined);
+});
+
+test('the Android app downloads as an installable file', async (t) => {
+  const { base } = await setup(t);
+  const res = await fetch(`${base}/TDSC_HRMS_APP.apk`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/vnd.android.package-archive');
+  assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0, 2).toString(), 'PK');
+  assert.equal((await fetch(`${base}/download.html`)).status, 200);
 });
 
 test('bad records are refused', async (t) => {

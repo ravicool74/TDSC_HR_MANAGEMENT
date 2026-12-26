@@ -3,12 +3,12 @@
 Yeh chhota Android app hosted TDSC HR site ko poori screen par kholta hai. Isme camera, location, file upload aur Downloads mein save karna kaam karta hai. Android 7 ya usse naya chahiye.
 
 **Download link (hamesha yahi rahega):**
-https://github.com/ravicool74/tdsc_hr_management/raw/TDSC_HR_BRANCH/download/TDSC-HR.apk
+https://tdsc-punch-app-gx6l.onrender.com/TDSC_HRMS_APP.apk
 
 Web page ke liye:
 
 ```html
-<a href="https://github.com/ravicool74/tdsc_hr_management/raw/TDSC_HR_BRANCH/download/TDSC-HR.apk">Download TDSC HR app</a>
+<a href="https://tdsc-punch-app-gx6l.onrender.com/TDSC_HRMS_APP.apk">Download TDSC_HRMS_APP for Android</a>
 ```
 
 ## Kab naya APK banana hai
@@ -22,7 +22,7 @@ sudo apt install aapt apksigner zipalign
 KEYSTORE=/path/tdsc-hr.jks KEYSTORE_PASS='...' VERSION=2 ./build.sh
 ```
 
-`VERSION` har baar pichhle se bada rakhein. Phir `build/TDSC-HR.apk` ko `../download/TDSC-HR.apk` par copy karke `TDSC_HR_BRANCH` mein daalein. Link wahi rehta hai.
+`VERSION` har baar pichhle se bada rakhein. Phir `build/TDSC-HR.apk` ko `../punch-app/public/TDSC_HRMS_APP.apk` par copy karke site dobara deploy karein. Link wahi rehta hai.
 
 ## Signing key
 
