@@ -33,7 +33,7 @@ function restoreBackup(db, backup) {
     if (!Array.isArray(backup[part])) throw new Error(`${part} is missing`);
   }
   transaction(db, () => {
-    for (const table of ['docs', 'pins', 'faces', 'punches', 'blobs']) db.exec(`DELETE FROM ${table}`);
+    for (const table of ['docs', 'pins', 'faces', 'face_links', 'punches', 'blobs']) db.exec(`DELETE FROM ${table}`);
     db.exec("DELETE FROM sessions WHERE user_id <> '@admin'");
     const doc = db.prepare('INSERT INTO docs VALUES (?, ?, ?)');
     for (const { col, id, data } of backup.docs) {

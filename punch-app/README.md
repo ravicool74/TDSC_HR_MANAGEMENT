@@ -29,7 +29,7 @@ Repository ka `render.yaml` free plan par test ke liye hai. Free plan ka disk ha
 
 1. Admin login karein. **Settings** mein branch jodein (zaroorat ho toh), phir **Punch-in location** mein office mein khade hokar location save karein.
 2. **Staff** mein naam, mobile, 6 ank ka PIN aur salary bharein.
-3. Employee ki sahmati lekar **Register face** se chehra register karein.
+3. Employee ki sahmati lekar **Register face** se chehra register karein, ya **Send face link** se unhe link bhejein. Link ek hi baar chalta hai aur 24 ghante mein band ho jata hai. Admin ke alawa yeh kaam Attendance and leave manager, Branch manager aur Assistant manager bhi kar sakte hain.
 4. **Send login** se link aur PIN bhejein.
 
 ## Android par install
@@ -49,7 +49,8 @@ Yeh niyam server par lagu hote hain (`lib/policy.js`), sirf screen par nahi.
 | Employee | Sirf apna record, attendance, leave, expense, client visit aur final payslip. |
 | Attendance manager | Sabki attendance lagana. Leave manzoori aur salary nahi. |
 | Attendance and leave manager | Har branch ki attendance, leave aur documents. Salary nahi. |
-| Branch admin | Upar wala kaam, sirf apni branch ke liye. |
+| Branch manager | Upar wala kaam, sirf apni branch ke liye. |
+| Assistant manager | Apni branch ki attendance lagana aur chehra register karna. Leave manzoori aur salary nahi. |
 | Chartered accountant | Salary, payments, expenses aur reports dekhna. Kuch badal nahi sakta. |
 | Admin | Sab kuch. |
 

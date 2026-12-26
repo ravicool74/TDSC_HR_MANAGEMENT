@@ -30,7 +30,7 @@ const mapLink = (p) => `https://www.google.com/maps/search/?api=1&query=${p.lat}
 
 const MESSAGES = {
   no_office: 'The punch-in location for this branch is not set. Ask your admin to set it in Settings.',
-  no_saved_face: 'This face is not registered yet. Ask your admin to register it from the Staff list.',
+  no_saved_face: 'This face is not registered yet. Ask your office to register it or to send you the link.',
   just_punched: 'A punch was saved less than a minute ago. Wait a minute, then try again.',
   day_complete: 'Punch in and punch out are both done for today.',
   too_many_attempts: 'Too many tries. Wait 10 minutes, then try again.',
@@ -45,9 +45,11 @@ const MESSAGES = {
   face_too_small: 'Hold the phone a little closer to your face.',
   look_straight: 'Look straight at the camera for the first photo.',
   no_head_turn: 'The head turn was not clear. Turn a little further towards the arrow.',
-  photos_differ: 'The three photos did not match each other. Take them again in good light.',
+  photos_differ: 'The three photos did not look like the same person. Take them again in good light.',
   bad_photo: 'The photo did not come out. Try again.',
   consent_needed: 'Tick the box to confirm the employee has agreed.',
+  own_consent_needed: 'Tick the box to agree first.',
+  bad_face_link: 'This link has been used or is too old. Ask your office for a new one.',
   name_and_address_needed: 'Fill in the place name and address.',
   bad_location: 'Check the latitude and longitude.',
   bad_radius: 'The distance must be between 10 and 5000 metres.',
@@ -230,6 +232,67 @@ async function punch(staff) {
 }
 
 // ---- face registration ----
+const PHOTOS = 3;
+const sendPhotos = (staff) => async (photos) => {
+  await api('POST', `/api/faces/${staff.id}`, { consent: true, photos });
+  await refresh('staff');
+};
+
+/** The camera stays open until three photos are taken by hand and the server has accepted them. */
+async function takeThree(name, facing, save, done) {
+  const mine = turn;
+  try {
+    const { video, cue, frame } = await startCamera(mine, name, 'Press the button for each photo. Tap a photo to take it again.', facing);
+    const shots = Array(PHOTOS).fill(null);
+    const note = h('p', { className: 'warn', role: 'alert' });
+    const strip = h('div', { className: 'shots' });
+    const press = h('button', { type: 'button', className: 'btn pri' });
+    const next = () => shots.indexOf(null);
+    const draw = () => {
+      strip.replaceChildren(...shots.map((shot, i) => h('button', {
+        type: 'button', className: `shot ${i === next() ? 'now' : ''}`, disabled: !shot, ariaLabel: shot ? `Take photo ${i + 1} again` : `Photo ${i + 1}, not taken yet`,
+        onclick: () => { shots[i] = null; note.textContent = ''; draw(); },
+      }, shot ? h('img', { src: shot, alt: '' }) : String(i + 1))));
+      cue.textContent = next() < 0 ? 'All 3 photos are taken. Press Save' : `Photo ${next() + 1} of ${PHOTOS}. Look straight, then press the button`;
+      press.textContent = next() < 0 ? 'Save these photos' : `Take photo ${next() + 1} of ${PHOTOS}`;
+    };
+    press.addEventListener('click', async () => {
+      if (press.disabled) return;
+      note.textContent = '';
+      press.disabled = true;
+      strip.inert = true;
+      try {
+        if (next() >= 0) shots[next()] = takePhoto(video);
+        else {
+          press.textContent = 'Saving';
+          cue.textContent = 'Checking the photos. This takes a few seconds';
+          await save([...shots]);
+          stopCamera();
+          if (mine === turn) done();
+          return;
+        }
+      } catch (err) {
+        // Only the photo that was refused has to be taken again.
+        if (err.details?.photo) shots[err.details.photo - 1] = null;
+        else if (err.code === 'photos_differ') shots.fill(null);
+        note.textContent = `${err.details?.photo ? `Photo ${err.details.photo}: ` : ''}${explain(err)}`;
+        if (err.code === 'bad_face_link') return;
+      }
+      strip.inert = false;
+      press.disabled = false;
+      draw();
+    });
+    frame.after(strip, note, press);
+    draw();
+  } catch (err) {
+    stopCamera();
+    if (err instanceof Closed) return;
+    if (mine === turn) fill(name, h('p', { role: 'alert' }, explain(err)), h('div', { className: 'row' }, h('button', { type: 'button', className: 'btn pri', onclick: () => takeThree(name, facing, save, done) }, 'Try again'), closeButton()));
+  }
+}
+
+const GOOD_LIGHT = 'Use good light, no mask and no sunglasses. Only this person should be in front of the camera.';
+
 function registerFace(staff) {
   open();
   const note = h('p', { className: 'warn', role: 'alert' });
@@ -239,26 +302,7 @@ function registerFace(staff) {
 
   const capture = action(note, async () => {
     if (!consent.checked) throw Object.assign(new Error(), { code: 'consent_needed' });
-    const mine = turn;
-    try {
-      const { video, cue } = await startCamera(mine, staff.name, 'Three photos will be taken.', camera.value);
-      const photos = [];
-      for (let i = 1; i <= 3; i++) {
-        cue.textContent = `Photo ${i} of 3. Keep looking straight ahead`;
-        await wait(900);
-        stillOpen(mine);
-        photos.push(takePhoto(video));
-      }
-      stopCamera();
-      fill(staff.name, h('p', { role: 'status' }, 'Saving the face.'));
-      await api('POST', `/api/faces/${staff.id}`, { consent: true, photos });
-      await refresh('staff');
-      if (mine === turn) fill(staff.name, h('p', {}, 'The face is registered. This person can now punch in.'), closeButton('Done', true));
-    } catch (err) {
-      stopCamera();
-      if (err instanceof Closed) return;
-      if (mine === turn) fill(staff.name, h('p', { role: 'alert' }, explain(err)), h('div', { className: 'row' }, h('button', { type: 'button', className: 'btn pri', onclick: () => registerFace(staff) }, 'Try again'), closeButton()));
-    }
+    await takeThree(staff.name, camera.value, sendPhotos(staff), () => fill(staff.name, h('p', {}, 'The face is registered. This person can now punch in.'), closeButton('Done', true)));
   });
   const forget = action(note, async (button) => {
     if (!armed) {
@@ -273,20 +317,78 @@ function registerFace(staff) {
 
   fill(
     `Register ${staff.name}'s face`,
-    h('p', {}, 'Use good light, no mask and no sunglasses. Only this person should be in front of the camera.'),
+    h('p', {}, GOOD_LIGHT),
     h('p', {}, h('label', { className: 'chk' }, consent, ' The employee knows their face data is kept only for punching in, and has agreed.')),
     h('p', {}, h('label', {}, 'Camera', camera)),
     note,
     h('div', { className: 'row' },
-      h('button', { type: 'button', className: 'btn pri', onclick: capture }, 'Take 3 photos'),
+      h('button', { type: 'button', className: 'btn pri', onclick: capture }, 'Open the camera'),
+      h('button', { type: 'button', className: 'btn', onclick: () => sendFaceLink(staff) }, 'Send a one-time link'),
       staff.hasFace && h('button', { type: 'button', className: 'btn danger', onclick: forget }, 'Remove face data'),
       closeButton()),
   );
 }
+
+/** Makes a link that lets this one person register their own face, once. */
+async function sendFaceLink(staff) {
+  const mine = open();
+  fill(staff.name, h('p', { role: 'status' }, 'Making the link.'), closeButton('Cancel'));
+  try {
+    const { code, expires } = await api('POST', `/api/face-links/${staff.id}`, {});
+    if (mine !== turn) return;
+    const until = new Date(expires).toLocaleString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    const url = `${location.origin}/?face=${code}`;
+    const message = `Hello ${staff.name}, open this link on your phone to register your face for attendance: ${url}\nIt works once, until ${until}. Do not forward it.`;
+    const phone = window.tdscX.ui.digits(staff.phone);
+    const note = h('p', { role: 'status' });
+    fill(
+      `Face link for ${staff.name}`,
+      h('p', {}, `Send this to ${staff.name} only. It works once, until ${until}. Whoever opens it registers their face as ${staff.name}, so check the first punch.`),
+      staff.hasFace && h('p', { className: 'warn' }, 'A face is already registered. Using this link replaces it.'),
+      h('textarea', { readOnly: true, value: message, ariaLabel: 'Message with the link' }),
+      note,
+      h('div', { className: 'row' },
+        h('a', { className: 'btn dl', href: `https://wa.me/${phone.length === 10 ? `91${phone}` : ''}?text=${encodeURIComponent(message)}`, target: '_blank', rel: 'noopener' }, 'Send on WhatsApp'),
+        h('button', { type: 'button', className: 'btn', onclick: action(note, async () => { await navigator.clipboard.writeText(message); note.textContent = 'Copied.'; }) }, 'Copy'),
+        closeButton('Done', true)),
+    );
+  } catch (err) {
+    if (mine === turn) fill(staff.name, h('p', { role: 'alert' }, explain(err)), closeButton());
+  }
+}
+
+/** What someone sees after opening their link. They need no login for it. */
+async function openFaceLink(code) {
+  const mine = open();
+  const leave = () => location.replace('/');
+  try {
+    const { name } = await api('GET', `/api/face-link?code=${encodeURIComponent(code)}`);
+    if (mine !== turn) return;
+    const note = h('p', { className: 'warn', role: 'alert' });
+    const consent = h('input', { type: 'checkbox' });
+    const start = action(note, async () => {
+      if (!consent.checked) throw Object.assign(new Error(), { code: 'own_consent_needed' });
+      await takeThree(name, 'user', (photos) => api('POST', '/api/face-link', { code, consent: true, photos }), () =>
+        fill('Your face is registered', h('p', {}, 'You can now sign in with your mobile number and PIN, and punch in.'), h('button', { type: 'button', className: 'btn pri', onclick: leave }, 'Go to sign in')));
+    });
+    fill(
+      `Register your face, ${name}`,
+      h('p', {}, 'Use good light, no mask and no sunglasses. Be alone in front of the camera.'),
+      h('p', {}, h('label', { className: 'chk' }, consent, ` I am ${name}. I agree that my face data is kept only for punching in.`)),
+      note,
+      h('button', { type: 'button', className: 'btn pri', onclick: start }, 'Open the camera'),
+    );
+  } catch (err) {
+    if (mine === turn) fill('Register your face', h('p', { role: 'alert' }, explain(err)), h('button', { type: 'button', className: 'btn', onclick: leave }, 'Go to sign in'));
+  }
+}
+const faceCode = new URLSearchParams(location.search).get('face');
+if (faceCode) window.tdscHost.ready.then(() => openFaceLink(faceCode));
+
 document.addEventListener('click', (e) => {
-  const button = e.target.closest('[data-face]');
-  const staff = button && window.tdsc.staff.get(button.dataset.face);
-  if (staff) registerFace(staff);
+  const button = e.target.closest('[data-face],[data-facelink]');
+  const staff = button && window.tdsc.staff.get(button.dataset.face || button.dataset.facelink);
+  if (staff) (button.dataset.face ? registerFace : sendFaceLink)(staff);
 });
 
 // ---- punch log ----

@@ -164,13 +164,16 @@ function slipBody(r){
   const c=r.counts||{};
   const pt=r.payType||'monthly',dur=m=>{m=Math.round(m||0);const h=Math.floor(m/60);return (h?h+'h ':'')+(m%60)+'m'};
   const basic=pt==='daily'?`Wages (${r.workDays} day${r.workDays===1?'':'s'} × ${rs(r.payRate)})`:pt==='hourly'?`Wages (${r.hours} hours × ${rs(r.payRate)})`:pt==='weekly'?`Weekly wage (${rs(r.payRate)} a week)`:'Monthly salary';
-  const earn=sh?[['Basic salary',sh.basic],['Dearness allowance (DA)',sh.da],['House rent allowance (HRA)',sh.hra],['EPF',sh.epf],['ESIC',sh.esi],['PF EDLI & admin charges',sh.adm],['Special pay',sh.special],['Conveyance allowance',sh.conv],['Incentive'+(r.bonusNote?' ('+r.bonusNote+')':''),sh.incentive],['Arrear pay',num(sh.arrear)],['Advance salary',sh.advPaid]].filter(([,v],i)=>v||i<3):[...(r.breakup&&r.breakup.length?r.breakup:[[basic,r.gross]]),r.otPay?['Overtime ('+dur(r.otMin)+')',r.otPay]:null,r.extraPay?['Worked on '+r.extraDays+' day'+(r.extraDays===1?'':'s')+' off',r.extraPay]:null,...(r.addPay||[]).map(i=>[i.name,num(i.amount)]),r.bonus?['Bonus'+(r.bonusNote?' ('+r.bonusNote+')':''),r.bonus]:null].filter(Boolean);
-  const ded=sh?[['EPF',sh.epfDed],['ESIC',sh.esiDed],['PF EDLI & admin charges',sh.admDed],['Security deposit',sh.deposit],['Advance salary recovery'+(sh.instalment?' ('+sh.instalment+')':''),sh.recover]].filter(x=>x[1]):[r.lopAmount?['Loss of pay ('+r.lopDays+' day'+(r.lopDays===1?'':'s')+')',r.lopAmount]:null,
-    r.lateFine?['Late fine ('+r.lateDays+' late day'+(r.lateDays===1?'':'s')+')',r.lateFine]:null,
-    r.earlyFine?['Early leaving fine ('+r.earlyDays+' day'+(r.earlyDays===1?'':'s')+')',r.earlyFine]:null,
-    r.pf?['Provident fund (PF)',r.pf]:null,r.esi?['ESI',r.esi]:null,r.pt?['Professional tax',r.pt]:null,r.lwf?['Labour welfare fund',r.lwf]:null,...(r.addCut||[]).map(i=>[i.name,num(i.amount)]),
-    r.otherDeduction?['Other deduction'+(r.otherNote?' ('+r.otherNote+')':''),r.otherDeduction]:null,
-    r.advanceRecovered?['Advance recovered',r.advanceRecovered]:null].filter(Boolean);
+  const earn=sh?[['Basic salary',sh.basic],['Dearness allowance (DA)',sh.da],['House rent allowance (HRA)',sh.hra],['EPF',sh.epf],['ESIC',sh.esi],['PF EDLI & admin charges',sh.adm],['Special pay',sh.special],['Conveyance allowance',sh.conv],['Incentive'+(r.bonusNote?' ('+r.bonusNote+')':''),sh.incentive],['Arrear pay',num(sh.arrear)],['Advance salary',num(sh.advPaid)]]:[...(r.breakup&&r.breakup.length?r.breakup:[[basic,r.gross]]),['Overtime'+(r.otMin?' ('+dur(r.otMin)+')':''),num(r.otPay)],['Work on days off'+(r.extraDays?' ('+r.extraDays+' day'+(r.extraDays===1?'':'s')+')':''),num(r.extraPay)],...(r.addPay||[]).map(i=>[i.name,num(i.amount)]),['Bonus'+(r.bonusNote?' ('+r.bonusNote+')':''),num(r.bonus)]];
+  // Every line is printed, even at ₹0, so the slip always has the same fields.
+  const ded=(sh?[['EPF',sh.epfDed],['ESIC',sh.esiDed],['PF EDLI & admin charges',sh.admDed],['Security deposit',sh.deposit],['Recovery of advance'+(sh.instalment?' ('+sh.instalment+')':''),sh.recover]]:[
+    ['Loss of pay'+(r.lopDays?' ('+r.lopDays+' day'+(r.lopDays===1?'':'s')+')':''),r.lopAmount],
+    ['Late fine'+(r.lateFine?' ('+r.lateDays+' late day'+(r.lateDays===1?'':'s')+')':''),r.lateFine],
+    ['Early leaving fine'+(r.earlyFine?' ('+r.earlyDays+' day'+(r.earlyDays===1?'':'s')+')':''),r.earlyFine],
+    ['Provident fund (PF)',r.pf],['ESI',r.esi],['Professional tax',r.pt],['Labour welfare fund',r.lwf],...(r.addCut||[]).map(i=>[i.name,i.amount]),
+    ['Other deduction'+(r.otherNote?' ('+r.otherNote+')':''),r.otherDeduction],['Recovery of advance',r.advanceRecovered]]).map(([k,v])=>[k,num(v)]);
+  // A salary sheet's own "Advance salary" is new advance too, on top of any recorded separately.
+  const adv=[['Owed before this month',num(r.advanceBefore)],['Given this month'+(r.advanceNote?' ('+r.advanceNote+')':''),num(r.advanceGiven)+num(sh?.advPaid)],['Recovered this month',num(r.advanceRecovered)],['Still owed',num(r.advanceBalance)]];
   const tE=earn.reduce((a,x)=>a+x[1],0),tD=ded.reduce((a,x)=>a+x[1],0);
   const li=a=>a.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${esc(rs(v))}</td></tr>`).join('')||'<tr><td>None</td><td class="n">₹0</td></tr>';
   const att=[['Days in month',r.days],pt==='daily'?['Days worked',r.workDays]:pt==='hourly'?['Hours worked',r.hours]:['Paid days',r.paidDays],sh?['Working days',sh.wd]:null,['Present',c.P],['Late',c.LT],['Half day',c.H],['Absent',c.A],['Paid leave',c.paidLeave],['Unpaid leave (LWP)',c.LWP],['Weekly off',c.WO],['Holiday',c.HL||0],['Not marked'+(pt==='daily'||pt==='hourly'||sh?'':' (paid)'),c.none],r.otMin?['Overtime',dur(r.otMin)]:null,r.lateDays?['Late days',r.lateDays]:null,c.pre?['Before joining or after leaving',c.pre]:null].filter(Boolean);
@@ -178,12 +181,12 @@ function slipBody(r){
   <div class="ps-hd">${window.tdscLogo?`<img src="${window.tdscLogo}" alt="" style="width:54px;height:51px;background:#fff;border-radius:8px;padding:2px">`:''}<div style="flex:1"><b>${esc(window.tdscX?.rules.coName||'TDSC')}</b><span>Payslip for ${esc(mName(r.month))}${r.branch?' · '+esc(r.branch):''}</span></div><div class="ps-st">${r.final?'Final':'Draft, not finalised'}</div></div>
   <table class="ps-id"><tr><td>Name</td><td><b>${esc(r.name)}</b></td><td>Staff ID</td><td>${esc(r.code)}</td></tr>
   <tr><td>Role</td><td>${esc(r.role)}</td><td>Department</td><td>${esc(r.department)}</td></tr>
-  <tr><td>Joined</td><td>${esc(r.joinDate)}</td><td>${sh?'Basic per day':'Pay per day'}</td><td>${esc(rs(r.dayRate))}</td></tr></table>
+  <tr><td>Joined</td><td>${esc(r.joinDate)}</td><td>${sh?'Basic per day':'Pay per day'}</td><td>${esc(rs(r.dayRate))}</td></tr>${sh?`<tr><td>Basic, full month</td><td>${esc(rs(sh.basicFull))}</td><td></td><td></td></tr>`:''}</table>
   <div class="ps-att">${att.map(([k,v])=>`<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>
-  <div class="ps-two"><table><thead><tr><th>Earnings</th><th class="n">Amount</th></tr></thead><tbody>${li(earn)}</tbody><tfoot><tr><td>Total earnings</td><td class="n">${esc(rs(tE))}</td></tr></tfoot></table>
+  <div class="ps-two"><table><thead><tr><th>Earnings</th><th class="n">Amount</th></tr></thead><tbody>${li(earn)}</tbody><tfoot><tr><td>Gross earnings</td><td class="n">${esc(rs(tE))}</td></tr></tfoot></table>
   <table><thead><tr><th>Deductions</th><th class="n">Amount</th></tr></thead><tbody>${li(ded)}</tbody><tfoot><tr><td>Total deductions</td><td class="n">${esc(rs(tD))}</td></tr></tfoot></table></div>
-  <div class="ps-net"><span>Net pay</span><b>${esc(rs(r.net))}</b><i>${esc(words(r.net))}</i></div>
-  ${(r.advanceBefore||r.advanceGiven||r.advanceBalance)?`<p class="ps-adv">Advance: ${esc(rs(r.advanceBefore))} owed before this month, ${esc(rs(r.advanceGiven))} given this month${r.advanceNote?' ('+esc(r.advanceNote)+')':''}, ${esc(rs(r.advanceRecovered))} recovered, <b>${esc(rs(r.advanceBalance))} still owed</b>.</p>`:''}
+  <table class="ps-advt"><thead><tr><th colspan="4">Advance</th></tr></thead><tbody><tr>${adv.map(([k,v])=>`<td><span>${esc(k)}</span><b>${esc(rs(v))}</b></td>`).join('')}</tr></tbody></table>
+  <div class="ps-net"><span>Net payable</span><b>${esc(rs(r.net))}</b><i>${esc(words(r.net))}</i></div>
   ${(r.pfEr||r.esiEr)?`<p class="ps-adv">Employer also pays: ${r.pfEr?'PF '+esc(rs(r.pfEr)):''}${r.pfEr&&r.esiEr?', ':''}${r.esiEr?'ESI '+esc(rs(r.esiEr)):''}. This is not cut from the employee's pay.</p>`:''}
   <div class="ps-sign"><div>Employee signature</div><div>Authorised signatory</div></div></div>`;
 }
@@ -196,6 +199,7 @@ const SLIPCSS=`.ps{max-width:780px;margin:0 auto 24px;border:2px solid #0b0b0b;b
 .ps-att div{padding:8px 10px;border-right:1px solid #e3e6e4}.ps-att span{display:block;font-size:12px;color:#5b615e}.ps-att b{font-size:18px}
 .ps-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}.ps-two table:first-child{border-right:1px solid #e3e6e4}
 .ps th{background:#f6f8f7;font-size:13px}.ps tfoot td{font-weight:700;border-bottom:0}
+.ps-advt{border-top:1px solid #e3e6e4;table-layout:fixed}.ps-advt span{display:block;font-size:12px;color:#5b615e}.ps-advt b{font-size:16px}
 .ps-net{background:#ffd6e0;color:#5a1a2b;padding:14px 18px;display:grid;grid-template-columns:auto 1fr;gap:2px 14px;align-items:baseline}
 .ps-net b{font-size:32px;justify-self:end}.ps-net i{grid-column:1/-1;font-style:normal;font-size:14px}
 .ps-adv{margin:0;padding:10px 18px;font-size:14px;border-top:1px solid #e3e6e4}

@@ -117,10 +117,16 @@ async function analyse(dataUrl) {
 /** Reads the enrolment photos and makes sure they all show one person. */
 async function readEnrolment(photos) {
   const faces = [];
-  for (const photo of photos) {
-    const face = await readFace(photo);
-    if (Math.abs(face.yaw) > MAX_FRONT_YAW) throw new FaceError('look_straight');
-    faces.push(face.descriptor);
+  for (const [i, photo] of photos.entries()) {
+    try {
+      const face = await readFace(photo);
+      if (Math.abs(face.yaw) > MAX_FRONT_YAW) throw new FaceError('look_straight');
+      faces.push(face.descriptor);
+    } catch (err) {
+      // Which photo it was, so that only that one has to be taken again.
+      if (err instanceof FaceError) err.photo = i + 1;
+      throw err;
+    }
   }
   for (const f of faces) {
     if (faceDistance(f, faces[0]) > LINE_DISTANCE) throw new FaceError('photos_differ');

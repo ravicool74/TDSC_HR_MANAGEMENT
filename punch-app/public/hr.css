@@ -264,7 +264,7 @@ textarea{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border
 .me-card .kbig.pri{background:var(--bg);color:var(--ink);border-color:var(--bg)}
 .me-card img{width:96px;height:96px;object-fit:cover;border-radius:12px}
 body.role-staff #psEdit,body.role-staff .ps-back,body.role-staff [data-pstab=notes],body.role-staff #psAll,body.role-staff #psDay,body.role-staff .ps-acts [data-goto],body.role-staff #psExtra,body.role-staff #psPay,body.role-staff .fab{display:none!important}
-:is(body.role-manager,body.role-branch,body.role-marker) #psEdit,:is(body.role-manager,body.role-branch,body.role-marker) [data-pstab=sal],:is(body.role-manager,body.role-branch,body.role-marker) .fab,body.role-manager [data-lvtab=set],body.role-branch [data-lvtab=set],body.role-branch #lbCarry,body.role-manager #lbCarry,body.role-marker [data-pstab=notes]{display:none!important}
+:is(body.role-manager,body.role-branch,body.role-assistant,body.role-marker) #psEdit,:is(body.role-manager,body.role-branch,body.role-assistant,body.role-marker) [data-pstab=sal],:is(body.role-manager,body.role-branch,body.role-assistant,body.role-marker) .fab,body.role-manager [data-lvtab=set],body.role-branch [data-lvtab=set],body.role-branch #lbCarry,body.role-manager #lbCarry,body.role-marker [data-pstab=notes],body.role-assistant [data-pstab=notes]{display:none!important}
 body.role-none header nav,body.role-none #bnav{display:none!important}
 .bd-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;grid-column:1/-1;border-top:1px dashed var(--line);padding-top:10px}
 .bd-row>p{grid-column:1/-1;margin:0}

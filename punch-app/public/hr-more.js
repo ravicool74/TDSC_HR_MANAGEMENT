@@ -123,7 +123,7 @@ X.drawDetails=(s,body)=>{
     ${seen?`<p class="note">Last location is from the punch on ${esc(seen.when)}. The app does not follow anyone between punches.</p>`:''}
     <p class="dt-msg" id="dtMsg" role="status">${esc(DT.msg)}</p>
     ${admin?SECTIONS.map(([id,title,sec])=>`<details class="dt" data-dt="${id}"${DT.open.has(id)?' open':''}><summary>${esc(title)}</summary><form data-dtform="${id}" autocomplete="off"><div class="grid">${sec.html(s)}</div>${sec.note?`<p class="note">${esc(sec.note)}</p>`:''}${id==='modes'?DEVICE(s):''}<button class="btn pri" type="submit">Save</button></form></details>`).join('')+`
-    <div class="ps-acts" style="margin-top:16px"><button class="btn" type="button" data-pstab="notes">Documents and notes</button><button class="btn" type="button" id="dtPin">New login PIN</button><button class="btn" type="button" id="dtOff">${s.active===false?'Make active':'Make inactive'}</button><button class="btn danger" type="button" id="dtDel">Delete staff</button></div>
+    <div class="ps-acts" style="margin-top:16px"><button class="btn" type="button" data-pstab="notes">Documents and notes</button>${s.active===false?'':`<button class="btn" type="button" data-face="${esc(s.id)}">${s.hasFace?'Face':'Register face'}</button><button class="btn" type="button" data-facelink="${esc(s.id)}">Send face link</button>`}<button class="btn" type="button" id="dtPin">New login PIN</button><button class="btn" type="button" id="dtOff">${s.active===false?'Make active':'Make inactive'}</button><button class="btn danger" type="button" id="dtDel">Delete staff</button></div>
     ${DT.login?`<div class="box"><textarea readonly id="dtLogin" aria-label="Login message">${esc(DT.login)}</textarea><p>${link(`https://wa.me/91${ph}?text=${encodeURIComponent(DT.login)}`,'Send on WhatsApp')}</p></div>`:''}
     ${DT.ask?`<div class="dlg on"><span>Delete ${esc(s.name)}? Their login and face are removed. Attendance marks stay in the records.</span><button class="btn danger" type="button" id="dtDelYes">Yes, delete</button><button class="btn" type="button" id="dtDelNo">Keep</button></div>`:''}`
     :isSelf(s)?facts||'<p class="note">Your admin has not filled in your details yet.</p>':''}</div>`;
@@ -192,7 +192,7 @@ async function bioPdf(s){
 
 /* ================= Users and permissions ================= */
 const US={role:'',msg:''};
-const ROLE_HELP={staff:'Punches in, asks for leave, and sees only their own records.',marker:'Marks attendance for everyone and runs the check-in screen. No leave approval, no salary.',manager:'Attendance, leave approval, documents and notes for every branch. No salary.',branch:'The same as an attendance and leave manager, but only for the branch in their staff record. No salary.',accountant:'Looks at salary, payments, expenses and reports. Cannot change anything.',admin:'Everything.'};
+const ROLE_HELP={staff:'Punches in, asks for leave, and sees only their own records.',marker:'Marks attendance for everyone and runs the check-in screen. No leave approval, no salary.',manager:'Attendance, leave approval, documents, notes and face registration for every branch. No salary.',branch:'Attendance, leave approval, documents, notes and face registration, only for the branch in their staff record. No salary.',assistant:'Marks attendance, registers faces and runs the check-in screen, only for the branch in their staff record. No leave approval, no salary.',accountant:'Looks at salary, payments, expenses and reports. Cannot change anything.',admin:'Everything.'};
 function drawUsers(){
   const all=[...T.staff.values()].filter(s=>s.active!==false),office=all.filter(s=>s.officeUser||s.access==='admin'||s.access==='accountant');
   $('usMsg').textContent=US.msg;$('usMsg').style.display=US.msg?'block':'none';
@@ -205,7 +205,7 @@ function drawUsers(){
 }
 $('view-users').addEventListener('change',async e=>{const id=e.target.dataset.usrole;if(!id){drawUsers();return}
   const s=T.staff.get(id);
-  try{await saveStaff(s,{access:e.target.value});US.msg=`${s.name} is now: ${X.ROLES[e.target.value]}.${e.target.value==='branch'&&!s.branch?' Set their branch too, or they only see staff with no branch.':''}`}catch(er){US.msg=why(er)}
+  try{await saveStaff(s,{access:e.target.value});US.msg=`${s.name} is now: ${X.ROLES[e.target.value]}.${['branch','assistant'].includes(e.target.value)&&!s.branch?' Set their branch too, or they only see staff with no branch.':''}`}catch(er){US.msg=why(er)}
   e.target.blur();drawUsers();
 });
 $('usSearch').addEventListener('input',drawUsers);
