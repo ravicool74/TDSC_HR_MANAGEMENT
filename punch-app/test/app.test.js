@@ -504,7 +504,7 @@ test('the join link works only while it is on, and only leaves a request', async
   const me = { code: 'ABC123', name: 'New Person', phone: '+91 98888 77777' };
   assert.equal((await visitor('POST', '/api/join', me)).status, 404);
   await admin('PUT', '/api/db/settings/join', { on: true, code: 'ABC123' });
-  assert.equal((await visitor('GET', '/api/join?code=ABC123')).company, 'TDSC');
+  assert.equal((await visitor('GET', '/api/join?code=ABC123')).company, 'Triveni Dsc & etender Service Private Limited');
   assert.equal((await visitor('POST', '/api/join', { ...me, code: 'nope' })).status, 404);
   assert.equal((await visitor('POST', '/api/join', me)).status, 200);
   assert.equal((await visitor('POST', '/api/join', me)).status, 200);

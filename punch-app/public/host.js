@@ -1,6 +1,9 @@
 /* What the HR screens need from the server: saved records, files, downloads and who is signed in. */
 {
 const POLL_MS=8000;
+/* The name for papers and messages. Settings may hold another one; the old short name does not count. */
+const COMPANY='Triveni Dsc & etender Service Private Limited';
+window.tdscCompany=saved=>{const name=String(saved??window.tdscX?.rules?.coName??'').trim();return !name||/^tdsc$/i.test(name)?COMPANY:name};
 async function api(method,url,body,type='application/json'){
   let res;
   try{res=await fetch(url,{method,headers:body===undefined?{}:{'Content-Type':type},body:body===undefined?undefined:type==='application/json'?JSON.stringify(body):body})}

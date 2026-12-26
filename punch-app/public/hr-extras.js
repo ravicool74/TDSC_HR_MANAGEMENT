@@ -181,8 +181,8 @@ async function qrCards(){
   if(!dl){say('kMsg','Downloads are not available in this view.');return}
   let q;try{q=await loadLib('vendor/qrcode-1.4.4.js','qrcode')}catch(e){say('kMsg','The QR code maker could not load. Check your connection and try again.');return}
   const list=staffIn($('kBranch').value);
-  const card=s=>{const c=q(0,'M');c.addData(String(s.code));c.make();return `<div class="c"><b>TDSC</b>${c.createSvgTag(5,2)}<strong>${esc(s.name)}</strong><span>${esc(s.code)}</span></div>`};
-  const html=`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>TDSC staff QR cards</title><style>body{font:15px system-ui,sans-serif;margin:16px}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}.c{border:2px solid #0b0b0b;border-radius:12px;padding:12px;text-align:center;break-inside:avoid}.c b{display:block;background:#00a86b;margin:-12px -12px 8px;padding:8px;border-radius:10px 10px 0 0}.c svg{width:160px;height:160px}.c strong{display:block;font-size:18px}.c span{color:#555}</style></head><body><div class="g">${list.map(card).join('')}</div></body></html>`;
+  const card=s=>{const c=q(0,'M');c.addData(String(s.code));c.make();return `<div class="c"><b>${esc(tdscCompany())}</b>${c.createSvgTag(5,2)}<strong>${esc(s.name)}</strong><span>${esc(s.code)}</span></div>`};
+  const html=`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(tdscCompany())} staff QR cards</title><style>body{font:15px system-ui,sans-serif;margin:16px}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}.c{border:2px solid #0b0b0b;border-radius:12px;padding:12px;text-align:center;break-inside:avoid}.c b{display:block;font-size:13px;background:#00a86b;margin:-12px -12px 8px;padding:8px;border-radius:10px 10px 0 0}.c svg{width:160px;height:160px}.c strong{display:block;font-size:18px}.c span{color:#555}</style></head><body><div class="g">${list.map(card).join('')}</div></body></html>`;
   try{await dl.save({filename:'TDSC staff QR cards.html',data:html});say('kMsg','')}catch(e){if(e?.code!=='declined')say('kMsg','Could not save the cards ('+err(e)+').')}
 }
 $('view-checkin').addEventListener('click',e=>{
@@ -616,7 +616,7 @@ function addAttPage(doc,s,M,co,logo){
     if(x.w.lateDay)c.late++;c.worked+=x.w.worked||0;c.lateM+=x.w.late||0;c.early+=x.w.early||0;c.ot+=x.w.ot||0;
     if(!x.sun&&!x.hl&&s2!=='WO'&&s2!=='HL')c.sched+=x.w.len}
   if(logo)try{doc.addImage(logo,'PNG',10,7,24,22.6)}catch(e){}
-  doc.setTextColor(30);doc.setFont('helvetica','normal');doc.setFontSize(14);doc.text(co.name||'TDSC',W/2,15,{align:'center'});
+  doc.setTextColor(30);doc.setFont('helvetica','normal');doc.setFontSize(14);doc.text(co.name,W/2,15,{align:'center'});
   doc.setFontSize(15);doc.text('ATTENDANCE REPORT FOR THE MONTH of '+mName(M),W/2,24,{align:'center'});
   doc.setFontSize(8);let y=10;const rx=W-62;
   doc.setFont('helvetica','bold');doc.text('Report Date: ',rx,y);doc.setFont('helvetica','normal');doc.text(todayStr().split('-').reverse().join('-'),rx+19,y);
@@ -641,10 +641,10 @@ function addAttPage(doc,s,M,co,logo){
     columnStyles:{0:{halign:'left',fontStyle:'bold',cellWidth:24}},
     didParseCell:d=>{if(d.section==='body'&&d.row.index===1&&d.column.index>0){const v=d.cell.raw;const col={P:[0,168,107],A:[229,72,77],HD:[242,169,59],WO:[150,155,160],PH:[214,69,123]}[v]||(String(v).includes('PL')?[59,130,246]:null);if(col){d.cell.styles.textColor=col;d.cell.styles.fontStyle='bold'}}}});
   doc.autoTable({...base,startY:doc.lastAutoTable.finalY+2,body:[['Note: Present: P, Absent: A, Paid leave: PL, Unpaid leave: UPL, Half Day: HD, Week off: WO, Public holiday: PH, Half-day paid leave: HD/PL. Late days are shown as P with late hours.']],styles:{...base.styles,fontSize:7}});
-  doc.setFontSize(7);doc.setTextColor(140);doc.text('Made with the TDSC HR app',10,doc.internal.pageSize.getHeight()-6);
+  doc.setFontSize(7);doc.setTextColor(140);doc.text('Made with the HR app of '+co.name,10,doc.internal.pageSize.getHeight()-6);
 }
 X.attendancePdf=async(list,M,filename)=>{
-  const jsPDF=await pdfLib(),logo=await logoData(),R=X.rules,co={name:R.coName||'TDSC',addr:R.coAddr||'',gstin:R.coGstin||''};
+  const jsPDF=await pdfLib(),logo=await logoData(),R=X.rules,co={name:tdscCompany(),addr:R.coAddr||'',gstin:R.coGstin||''};
   const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
   list.forEach((s,i)=>{if(i)doc.addPage();addAttPage(doc,s,M,co,logo)});
   if(!dl)throw {code:'unavailable'};
@@ -718,7 +718,7 @@ $('meLv').addEventListener('submit',async e=>{e.preventDefault();const s=T.staff
 const APPURL=location.origin;
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-share]');if(!b||!T)return;
   const s=T.staff.get(b.dataset.share);if(!s)return;const box=$('sProf');
-  const ph=digits(s.phone),pin=window.tdscHost.newPins.get(s.id),txt=`Hello ${s.name}, here is your TDSC attendance app.\nOpen: ${APPURL}\nSign in with mobile number ${ph||'(not set)'} and ${pin?'PIN '+pin:'the 6-digit PIN your admin gives you'}.\nPunch in when you arrive and punch out when you leave. You can also ask for leave and see your payslips there.`;
+  const ph=digits(s.phone),pin=window.tdscHost.newPins.get(s.id),txt=`Hello ${s.name}, here is your ${tdscCompany()} attendance app.\nOpen: ${APPURL}\nSign in with mobile number ${ph||'(not set)'} and ${pin?'PIN '+pin:'the 6-digit PIN your admin gives you'}.\nPunch in when you arrive and punch out when you leave. You can also ask for leave and see your payslips there.`;
   box.innerHTML=`<div class="prof"><div class="hd"><div><b>Send login to ${esc(s.name)}</b></div><button class="btn" type="button" data-shareclose="1">Close</button></div><div class="bd">
     ${!ph||!s.hasPin?'<p class="warn">Add a mobile number and PIN in this person\'s staff record first.</p>':''}
     <textarea id="shTxt" readonly aria-label="Message">${esc(txt)}</textarea>

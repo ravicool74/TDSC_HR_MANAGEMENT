@@ -439,7 +439,7 @@ function officeForm(branch) {
   const [id, office] = [...offices].find(([, o]) => o.branch === branch) || [crypto.randomUUID(), null];
   const note = h('p', { className: 'note', role: 'status' });
   const missing = !office && h('span', { className: 'warn' }, ' · not set, so these staff cannot punch in');
-  const name = h('input', { value: office?.name ?? (branch || 'TDSC Head Office'), maxLength: 80 });
+  const name = h('input', { value: office?.name ?? (branch || `${window.tdscCompany()} Head Office`), maxLength: 80 });
   const lat = h('input', { value: office?.lat ?? '', inputMode: 'decimal', placeholder: 'e.g. 25.610000' });
   const lng = h('input', { value: office?.lng ?? '', inputMode: 'decimal', placeholder: 'e.g. 85.140000' });
   const radius = h('input', { type: 'number', min: 10, max: 5000, value: office?.radius ?? 50 });

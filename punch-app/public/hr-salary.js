@@ -178,7 +178,7 @@ function slipBody(r){
   const li=a=>a.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${esc(rs(v))}</td></tr>`).join('')||'<tr><td>None</td><td class="n">₹0</td></tr>';
   const att=[['Days in month',r.days],pt==='daily'?['Days worked',r.workDays]:pt==='hourly'?['Hours worked',r.hours]:['Paid days',r.paidDays],sh?['Working days',sh.wd]:null,['Present',c.P],['Late',c.LT],['Half day',c.H],['Absent',c.A],['Paid leave',c.paidLeave],['Unpaid leave (LWP)',c.LWP],['Weekly off',c.WO],['Holiday',c.HL||0],['Not marked'+(pt==='daily'||pt==='hourly'||sh?'':' (paid)'),c.none],r.otMin?['Overtime',dur(r.otMin)]:null,r.lateDays?['Late days',r.lateDays]:null,c.pre?['Before joining or after leaving',c.pre]:null].filter(Boolean);
   return `<div class="ps">
-  <div class="ps-hd">${window.tdscLogo?`<img src="${window.tdscLogo}" alt="" style="width:54px;height:51px;background:#fff;border-radius:8px;padding:2px">`:''}<div style="flex:1"><b>${esc(window.tdscX?.rules.coName||'TDSC')}</b><span>Payslip for ${esc(mName(r.month))}${r.branch?' · '+esc(r.branch):''}</span></div><div class="ps-st">${r.final?'Final':'Draft, not finalised'}</div></div>
+  <div class="ps-hd">${window.tdscLogo?`<img src="${window.tdscLogo}" alt="" style="width:54px;height:51px;background:#fff;border-radius:8px;padding:2px">`:''}<div style="flex:1"><b>${esc(tdscCompany())}</b><span>Payslip for ${esc(mName(r.month))}${r.branch?' · '+esc(r.branch):''}</span></div><div class="ps-st">${r.final?'Final':'Draft, not finalised'}</div></div>
   <table class="ps-id"><tr><td>Name</td><td><b>${esc(r.name)}</b></td><td>Staff ID</td><td>${esc(r.code)}</td></tr>
   <tr><td>Role</td><td>${esc(r.role)}</td><td>Department</td><td>${esc(r.department)}</td></tr>
   <tr><td>Joined</td><td>${esc(r.joinDate)}</td><td>${sh?'Basic per day':'Pay per day'}</td><td>${esc(rs(r.dayRate))}</td></tr>${sh?`<tr><td>Basic, full month</td><td>${esc(rs(sh.basicFull))}</td><td></td><td></td></tr>`:''}</table>
@@ -249,7 +249,7 @@ async function excelLib(){
 async function downloadSheet(){
   const XL=await excelLib();if(!XL)return;
   const wb=XL.utils.book_new(),list=rows().filter(r=>r.sheet),R=window.tdscX.rules;
-  XL.utils.book_append_sheet(wb,window.tdscSheet.worksheet(byBranch(list),{company:R.coName||'TDSC',month:mName(P.month)}),mName(P.month));
+  XL.utils.book_append_sheet(wb,window.tdscSheet.worksheet(byBranch(list),{company:tdscCompany(),month:mName(P.month)}),mName(P.month));
   await save(`TDSC salary sheet ${P.month}${P.branch?' '+P.branch.replace(/[^\w -]/g,''):''}.xlsx`,new Blob([XL.write(wb,{bookType:'xlsx',type:'array'})]));
 }
 
@@ -451,7 +451,7 @@ $('pUp').addEventListener('click',()=>$('pUpF').click());
 $('sUp').addEventListener('click',()=>$('pUpF').click());
 $('pUpF').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f&&T){if(T.S.view!=='salary')T.go('salary');readUpload(f)}});
 $('pWd').addEventListener('change',async e=>{try{await setWorkDays(num(e.target.value));note('')}catch(err){note('Could not save the working days ('+(err?.code||'error')+').')}e.target.blur();draw();if(P.up)drawUpload()});
-$('pAll').addEventListener('click',()=>{const l=rows().filter(r=>!r.noSalary);save('TDSC payslips '+P.month+'.html',slipFile(l,'TDSC payslips '+mName(P.month)))});
+$('pAll').addEventListener('click',()=>{const l=rows().filter(r=>!r.noSalary);save('TDSC payslips '+P.month+'.html',slipFile(l,tdscCompany()+' payslips '+mName(P.month)))});
 $('view-salary').addEventListener('submit',e=>{if(e.target.id==='peForm'){e.preventDefault();saveEdit()}else if(e.target.id==='upForm'){e.preventDefault();saveUpload()}});
 $('view-salary').addEventListener('click',async e=>{
   const t=e.target.closest('button');if(!t||!T)return;
