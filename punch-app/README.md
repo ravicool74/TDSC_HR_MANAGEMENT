@@ -46,6 +46,12 @@ Atlas ke free cluster mein 0.5 GB jagah hai, apna backup nahi milta, aur 30 din 
 3. Employee ki sahmati lekar **Register face** se chehra register karein, ya **Send face link** se unhe link bhejein. Link ek hi baar chalta hai aur 24 ghante mein band ho jata hai. Admin ke alawa yeh kaam Attendance and leave manager, Branch manager aur Assistant manager bhi kar sakte hain.
 4. **Send login** se link aur PIN bhejein.
 
+## Download ke link
+
+- Dono phone ke liye ek page: `/download.html`
+- Android: `/TDSC_HRMS_APP.apk` (file seedhe download hoti hai; code `../android-app` mein hai)
+- iPhone: `/?install=iphone` (Home Screen par lagane ke steps khulte hain, kyunki iPhone par App Store ke bina file se install nahi hota)
+
 ## Android par install
 
 App ka link Chrome mein kholein aur **Install app** dabayein. Button na dikhe toh Chrome ke menu mein **Add to Home screen** chunein.
