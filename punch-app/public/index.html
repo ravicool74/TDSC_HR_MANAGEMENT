@@ -161,6 +161,8 @@
       <div class="row">
         <input type="search" id="sSearch" placeholder="Search name, ID, role" aria-label="Search staff directory">
         <label class="chk"><input type="checkbox" id="sShowOff"> Show inactive</label>
+        <a class="btn dl" href="tdsc-staff-template.xlsx" download="TDSC staff template.xlsx">Download Excel template</a>
+        <button class="btn" id="sUp">Upload staff Excel</button>
         <button class="btn pri" id="sAdd">Add staff</button>
       </div>
     </div>
@@ -196,6 +198,7 @@
           <label>Other allowance<input id="bOther" type="number" min="0" step="1" inputmode="numeric"></label>
         </div>
       </div>
+      <details id="fInfoBox" style="margin-bottom:16px"><summary style="cursor:pointer;min-height:44px;font-weight:600">Personal, bank and PF details</summary><div class="grid" id="fInfo"></div></details>
       <datalist id="roles"></datalist><datalist id="depts"></datalist>
       <div class="row">
         <button class="btn pri" type="submit" id="fSave">Save</button>
@@ -244,7 +247,7 @@
       <summary class="note" style="cursor:pointer;min-height:44px">Salary rules used (please confirm)</summary>
       <ul class="note">
         <li><b>Salary sheet staff.</b> Basic for the month is Basic salary ÷ working days in the month × (present + paid leave + half of each half day). DA, HRA, EPF, ESIC and PF EDLI &amp; admin charges are percentages of that Basic, set in Settings, each rounded to the rupee.</li>
-        <li>Their gross pay adds special pay, conveyance, incentive and advance salary. EPF, ESIC and PF EDLI &amp; admin charges are then cut for staff ticked for PF and ESI, along with any security deposit and advance recovery. Overtime, fines and professional tax are not applied.</li>
+        <li>Their gross pay adds special pay, conveyance, incentive, arrear pay and advance salary. EPF, ESIC and PF EDLI &amp; admin charges are then cut for staff ticked for PF and ESI, along with any security deposit and advance recovery. Overtime, fines and professional tax are not applied.</li>
         <li>Working days are the days in the month less Sundays and holidays, unless you type a number at the top. Days not yet marked pay nothing for salary sheet staff. Advance salary paid in one month is recovered from the next unless you enter another amount.</li>
         <li>Monthly staff: pay per day is the monthly salary divided by the days in that month. Weekly staff: the weekly wage divided by 7, for each day of the month.</li>
         <li>Daily-wage staff are paid for days worked (present, late, half of a half day, paid leave, and holidays if Settings says so). Hourly staff are paid for the hours between punch in and punch out, less the shift break; a day marked present without punch times counts as a full shift.</li>

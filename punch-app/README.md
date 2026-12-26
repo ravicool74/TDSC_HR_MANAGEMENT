@@ -38,7 +38,7 @@ App ka link Chrome mein kholein aur **Install app** dabayein. Button na dikhe to
 
 ## Salary sheet
 
-**Salary** tab office ki Excel salary sheet ke column aur formule par chalta hai. **Upload salary sheet** se bhari hui sheet (.xlsx) se staff, din aur rakam ek saath aa jate hain, aur **Download salary sheet** usi format mein formule ke saath file deta hai. Naam se staff milaya jata hai. DA, HRA, EPF, ESIC aur EDLI ke pratishat **Settings** mein hain, aur mahine ke working days Salary tab ke upar. Asli salary ki file repository mein kabhi na daalein.
+**Salary** tab office ki Excel salary sheet ke column aur formule par chalta hai. **Upload salary sheet** se bhari hui sheet (.xlsx) se staff, din aur rakam ek saath aa jate hain, aur **Download salary sheet** usi format mein formule ke saath file deta hai. Naam se staff milaya jata hai. **Staff** tab ka **Download Excel template** (`public/tdsc-staff-template.xlsx`) staff ki poori jaankari, bank, salary breakup, advance, recovery aur arrear ke saath bhara jata hai, aur **Upload staff Excel** se sab ek saath save hota hai. Sirf admin upload kar sakta hai. DA, HRA, EPF, ESIC aur EDLI ke pratishat **Settings** mein hain, aur mahine ke working days Salary tab ke upar. Asli salary ki file repository mein kabhi na daalein.
 
 ## Kaun kya dekh sakta hai
 

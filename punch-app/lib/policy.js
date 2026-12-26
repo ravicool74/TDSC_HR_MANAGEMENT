@@ -11,7 +11,7 @@ const COLLECTIONS = [
 ];
 const MANAGER_WRITES = new Set(['attendance', 'leaveRequests', 'staffDocs', 'reviews', 'staffNotes']);
 const MANAGER_HIDDEN = new Set(['payExtras', 'payroll', 'payments']);
-const PAY_FIELDS = ['monthlySalary', 'payRate', 'payType', 'breakup', 'sheet', 'pf', 'esi', 'pt'];
+const PAY_FIELDS = ['monthlySalary', 'payRate', 'payType', 'breakup', 'sheet', 'info', 'pf', 'esi', 'pt'];
 // What a staff member may read. `true` is everyone's; otherwise the field that must hold their own ID.
 const STAFF_READS = {
   leaveTypes: true, leaveHolidays: true, shifts: true, settings: true,

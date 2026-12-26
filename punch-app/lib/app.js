@@ -14,6 +14,7 @@ const { createStore, isMap, merge } = require('./store');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const TYPES = {
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
