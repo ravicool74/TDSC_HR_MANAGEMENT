@@ -24,13 +24,13 @@ App `http://localhost:8080` par khulega. Phone par camera aur GPS sirf HTTPS add
 
 ## Data kahan rehta hai
 
-**MongoDB (`MONGODB_URI`)**: saara data MongoDB ke `tdsc_hr` database mein rehta hai. App chalu hote waqt use padhkar kaam ki ek copy banata hai, aur har badlav pehle MongoDB mein save hota hai, tabhi screen par "saved" aata hai. MongoDB na mile toh app "save nahi hua" kehta hai. Data kabhi chupchap kachche disk par nahi jata. MongoDB replica set hona chahiye (Atlas ka free cluster hota hai).
+**MongoDB (`MONGODB_URI`)**: saara data MongoDB ke `TDSC_HR` database mein rehta hai. App chalu hote waqt use padhkar kaam ki ek copy banata hai, aur har badlav pehle MongoDB mein save hota hai, tabhi screen par "saved" aata hai. MongoDB na mile toh app "save nahi hua" kehta hai. Data kabhi chupchap kachche disk par nahi jata. MongoDB replica set hona chahiye (Atlas ka free cluster hota hai).
 
 **Apna disk (`DATA_DIR`)**: `MONGODB_URI` na ho toh data usi folder ki SQLite file mein rehta hai.
 
 ## Render par
 
-1. MongoDB Atlas mein is app ke liye alag database user banayein, jise sirf `tdsc_hr` database par `readWrite` mile.
+1. MongoDB Atlas mein is app ke liye alag database user banayein, jise sirf `TDSC_HR` database par `readWrite` mile.
 2. Atlas ke **Network Access** mein Render ke IP ranges jodein. Yeh Render mein service kholkar **Connect** ke **Outbound** tab mein milte hain.
 3. Atlas se **Connect**, phir **Drivers** ka connection link lein, aur use Render ke **Environment** mein `MONGODB_URI` naam se daalein. Yeh link password jaisa hai, ise code ya chat mein kabhi na daalein.
 

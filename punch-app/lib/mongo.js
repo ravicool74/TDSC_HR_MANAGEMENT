@@ -4,7 +4,8 @@ const crypto = require('node:crypto');
 const { MongoClient } = require('mongodb');
 const { transaction } = require('./db');
 
-const DB_NAME = 'tdsc_hr';
+// MongoDB refuses a second database whose name differs only in capitals, so this has to match the one in Atlas.
+const DB_NAME = 'TDSC_HR';
 const CONNECT_MS = 10 * 1000;
 const SAVE_MS = 20 * 1000;
 // A restore can carry many megabytes of documents.
