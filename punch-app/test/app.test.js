@@ -319,6 +319,67 @@ test('a branch admin sees and changes only their own branch, and never pay', asy
   assert.equal((await head('PUT', `/api/db/staff/${mina}`, { name: 'M', code: 'T6' })).status, 403);
 });
 
+test('managers register faces in their reach, and an assistant manager only marks days besides', async (t) => {
+  const { admin, addStaff, signIn, id } = await setup(t);
+  await addStaff({ name: 'Boss', phone: '9000000004', pin: '444444', code: 'T4', access: 'manager' });
+  await addStaff({ name: 'Head', phone: '9000000005', pin: '555555', code: 'T5', access: 'branch', branch: 'Gaya' });
+  await addStaff({ name: 'Help', phone: '9000000006', pin: '666666', code: 'T6', access: 'assistant', branch: 'Gaya' });
+  await addStaff({ name: 'Desk', phone: '9000000007', pin: '777777', code: 'T7', access: 'marker' });
+  const mina = await addStaff({ name: 'Mina', phone: '9000000008', code: 'T8', branch: 'Gaya', monthlySalary: 9000 });
+  const [boss, head, help, desk] = [await signIn('9000000004', '444444'), await signIn('9000000005', '555555'), await signIn('9000000006', '666666'), await signIn('9000000007', '777777')];
+  const face = { consent: true, photos: ['m', 'm', 'm'] };
+
+  for (const user of [boss, head, help]) assert.equal((await user('POST', `/api/faces/${mina}`, face)).status, 200);
+  assert.equal((await boss('POST', `/api/faces/${id}`, { consent: true, photos: PHOTOS })).status, 200);
+  for (const user of [head, help]) {
+    assert.equal((await user('POST', `/api/faces/${id}`, face)).status, 404);
+    assert.equal((await user('POST', `/api/face-links/${id}`, {})).status, 404);
+    assert.equal((await user('DELETE', `/api/faces/${id}`)).status, 404);
+    // Someone in another branch has this face. Their name stays private.
+    assert.equal((await user('POST', `/api/faces/${mina}`, { consent: true, photos: PHOTOS })).name, 'someone else');
+  }
+  assert.equal((await desk('POST', `/api/faces/${mina}`, face)).status, 403);
+  assert.equal((await desk('POST', `/api/face-links/${mina}`, {})).status, 403);
+
+  const seen = (await help('GET', '/api/db/staff')).docs;
+  assert.deepEqual(seen.map((d) => d.data.name).sort(), ['Head', 'Help', 'Mina']);
+  assert.ok(seen.every((d) => !('monthlySalary' in d.data)));
+  assert.deepEqual((await help('GET', '/api/db/leaveRequests')).docs, []);
+  const day = { date: '2026-12-24', month: '2026-12' };
+  await admin('PUT', '/api/db/attendance/2026-12-24', { ...day, marks: { [id]: { s: 'P' } } });
+  assert.equal((await help('PUT', '/api/db/attendance/2026-12-24', { ...day, marks: { [mina]: { s: 'P' } } })).status, 200);
+  assert.equal((await help('PATCH', '/api/db/attendance/2026-12-24', { marks: { [id]: { s: 'A' } } })).status, 403);
+  assert.equal((await help('POST', '/api/db/staffNotes', { staffId: mina, text: 'x' })).status, 403);
+});
+
+test('a face link registers one person, once, within a day', async (t) => {
+  const { admin, addStaff, client, id, time } = await setup(t);
+  const other = await addStaff({ name: 'Omi', phone: '9000000004', code: 'T4' });
+  const visitor = client();
+  const link = async (who = other) => (await admin('POST', `/api/face-links/${who}`, {})).code;
+  const send = (code, letter = 'o') => visitor('POST', '/api/face-link', { code, consent: true, photos: [letter, letter, letter] });
+  const hasFace = async () => (await admin('GET', '/api/db/staff')).docs.find((d) => d.id === other).data.hasFace;
+
+  const first = await link();
+  const code = await link();
+  assert.equal((await send(first)).error, 'bad_face_link');
+  assert.equal((await visitor('GET', `/api/face-link?code=${code}`)).name, 'Omi');
+  assert.equal((await visitor('POST', '/api/face-link', { code, photos: ['o', 'o', 'o'] })).error, 'consent_needed');
+  // A refused photo does not use the link up, and does not say whose face it is.
+  await admin('POST', `/api/faces/${id}`, { consent: true, photos: PHOTOS });
+  const refused = await send(code, 'a');
+  assert.deepEqual([refused.error, refused.name], ['face_already_used', 'someone else']);
+  assert.equal(await hasFace(), false);
+  assert.equal((await send(code)).status, 200);
+  assert.equal(await hasFace(), true);
+  assert.equal((await send(code)).error, 'bad_face_link');
+
+  const old = await link();
+  time.now += 24 * HOUR + 1;
+  assert.equal((await visitor('GET', `/api/face-link?code=${old}`)).error, 'bad_face_link');
+  assert.equal((await visitor('GET', '/api/face-link')).error, 'bad_face_link');
+});
+
 test('an accountant reads pay but changes nothing, and an attendance manager only marks days', async (t) => {
   const { admin, addStaff, signIn, id } = await setup(t);
   await addStaff({ name: 'CA', phone: '9000000005', pin: '555555', code: 'T5', access: 'accountant' });

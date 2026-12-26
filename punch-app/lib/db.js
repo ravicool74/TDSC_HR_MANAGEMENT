@@ -17,6 +17,7 @@ function openDatabase(file) {
     );
     CREATE TABLE IF NOT EXISTS pins (staff_id TEXT PRIMARY KEY, hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS faces (staff_id TEXT PRIMARY KEY, data TEXT NOT NULL, consent_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS face_links (staff_id TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS admin (id INTEGER PRIMARY KEY CHECK (id = 1), mobile TEXT NOT NULL, hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS blobs (id TEXT PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL);

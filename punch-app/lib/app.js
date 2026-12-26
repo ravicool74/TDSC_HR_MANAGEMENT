@@ -26,6 +26,7 @@ const COOKIE = 'hr_session';
 const DEVICE_COOKIE = 'hr_device';
 const DEVICE_SECONDS = 5 * 365 * 24 * 3600;
 const MAX_JOIN_REQUESTS = 100;
+const FACE_LINK_MS = 24 * 3600 * 1000;
 const CHALLENGE_MS = 90 * 1000;
 const REPEAT_MS = 60 * 1000;
 const ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
@@ -58,12 +59,14 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
   const attempts = new Map();
   const routes = [];
   const route = (method, pattern, roles, handler) => routes.push({ method, pattern, roles, handler });
-  const EVERYONE = ['admin', 'manager', 'branch', 'marker', 'accountant', 'staff'];
+  const EVERYONE = ['admin', 'manager', 'branch', 'assistant', 'marker', 'accountant', 'staff'];
   const autoMarked = new Set();
   const branchOf = (staffId) => store.get('staff', staffId)?.branch || '';
   const OFFICE = ['admin', 'manager', 'branch'];
   // Everyone who may stand at the check-in screen and mark attendance.
-  const DESK = [...OFFICE, 'marker'];
+  const DESK = [...OFFICE, 'assistant', 'marker'];
+  // Everyone who may register a face, or send the link for it.
+  const FACE_DESK = [...OFFICE, 'assistant'];
   const ADMIN = ['admin'];
 
   const punchRules = () => ({ ...policy.DEFAULT_PUNCH_RULES, ...store.get('settings', 'punch') });
@@ -102,7 +105,7 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
     if (wrong) throw new HttpError(422, wrong);
   };
   const removeStaff = (id) => {
-    for (const table of ['pins', 'faces']) db.prepare(`DELETE FROM ${table} WHERE staff_id = ?`).run(id);
+    for (const table of ['pins', 'faces', 'face_links']) db.prepare(`DELETE FROM ${table} WHERE staff_id = ?`).run(id);
     store.remove('devices', id);
     auth.endSessions(id);
   };
@@ -182,9 +185,9 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
     return {};
   });
 
-  /** A branch admin may only touch records of people in their own branch. */
+  /** Branch managers and assistants may only touch records of people in their own branch. */
   function checkBranch(user, col, ...versions) {
-    if (user.role !== 'branch') return;
+    if (!policy.ownBranchOnly(user)) return;
     const own = (staffId) => branchOf(staffId) === (user.data.branch || '') && store.get('staff', staffId);
     for (const data of versions.filter(Boolean)) {
       const people = col === 'attendance' ? Object.keys(data.marks || {}) : [data[policy.OWNER[col]]];
@@ -261,8 +264,8 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
       checkBranch(user, col, body, col === 'attendance' ? null : current);
       let data = body;
       if (col === 'attendance' && isMap(body.marks)) {
-        // A branch admin's screen only knows its own people, so everyone else's marks stay.
-        const others = user.role === 'branch' ? current?.marks : {};
+        // A branch's screen only knows its own people, so everyone else's marks stay.
+        const others = policy.ownBranchOnly(user) ? current?.marks : {};
         data = merge({}, { ...body, marks: { ...others, ...keepPunch(current?.marks, body.marks) } });
       }
       check(col, id, data);
@@ -306,7 +309,7 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
   /** Photos are for whoever may see that person; documents are for the office. */
   function mayRead(user, blobId) {
     if (user.role === 'admin') return true;
-    const inBranch = (staffId) => user.role !== 'branch' || branchOf(staffId) === (user.data.branch || '');
+    const inBranch = (staffId) => !policy.ownBranchOnly(user) || branchOf(staffId) === (user.data.branch || '');
     const photo = store.list('staff').find((s) => s.data.photo === blobId);
     if (photo) return user.role === 'staff' ? photo.id === user.id : inBranch(photo.id);
     const doc = OFFICE.includes(user.role) && store.list('staffDocs').find((d) => d.data.assetId === blobId);
@@ -346,7 +349,7 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
   /** Staff punch for themselves. A shared check-in device, signed in by the office, punches for whoever is standing there. */
   function punchingStaff(user, body) {
     const staff = auth.staffUser(user.role === 'staff' ? user.id : String(body.staffId ?? ''));
-    if (!staff || (user.role === 'branch' && (staff.data.branch || '') !== (user.data.branch || ''))) throw new HttpError(404, 'not_found');
+    if (!staff || (policy.ownBranchOnly(user) && (staff.data.branch || '') !== (user.data.branch || ''))) throw new HttpError(404, 'not_found');
     return staff;
   }
 
@@ -469,7 +472,7 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
     const date = query.get('date') || attendance.istDate(now());
     need(attendance.isDate(date), 'invalid_record');
     const rows = db.prepare('SELECT * FROM punches WHERE at >= ? AND at < ? ORDER BY at DESC, id DESC').all(...attendance.dayRange(date));
-    const mine = user.role === 'branch' ? rows.filter((p) => branchOf(p.staff_id) === (user.data.branch || '')) : rows;
+    const mine = policy.ownBranchOnly(user) ? rows.filter((p) => branchOf(p.staff_id) === (user.data.branch || '')) : rows;
     return { date, punches: mine.map(rowView) };
   });
 
@@ -479,25 +482,64 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
     if (!staff) throw new HttpError(404, 'not_found');
     return staff;
   };
-  route('POST', /^\/api\/faces\/([\w-]+)$/, ADMIN, async ({ body, params: [id] }) => {
-    activeStaff(id);
+  /** The person whose face this user may register. */
+  const faceStaff = (user, id) => {
+    const staff = activeStaff(id);
+    if (policy.ownBranchOnly(user) && branchOf(id) !== (user.data.branch || '')) throw new HttpError(404, 'not_found');
+    return staff;
+  };
+  /** Reads three photos and saves them as this person's face. `allowed` is asked again after the slow part. */
+  async function enrol(id, body, { allowed, maySee }) {
     need(body.consent === true, 'consent_needed');
     need(Array.isArray(body.photos) && body.photos.length === 3, 'bad_photo');
     const faces = await face.readEnrolment(body.photos);
-    activeStaff(id);
+    allowed();
     const { matchPercent } = punchRules();
     const twin = db.prepare('SELECT * FROM faces WHERE staff_id <> ?').all(id).find((o) =>
       faces.some((f) => face.matchPercent(face.bestDistance(f, JSON.parse(o.data))) >= matchPercent),
     );
-    if (twin) throw new HttpError(409, 'face_already_used', { name: store.get('staff', twin.staff_id)?.name || 'someone else' });
+    if (twin) throw new HttpError(409, 'face_already_used', { name: (maySee(twin.staff_id) && store.get('staff', twin.staff_id)?.name) || 'someone else' });
     db.prepare('INSERT INTO faces VALUES (?, ?, ?) ON CONFLICT (staff_id) DO UPDATE SET data = excluded.data, consent_at = excluded.consent_at').run(id, JSON.stringify(faces), now());
+    // Any link still out for this person has done its job.
+    db.prepare('DELETE FROM face_links WHERE staff_id = ?').run(id);
     store.touch('staff');
     return {};
+  }
+  route('POST', /^\/api\/faces\/([\w-]+)$/, FACE_DESK, ({ user, body, params: [id] }) => {
+    faceStaff(user, id);
+    return enrol(id, body, {
+      allowed: () => faceStaff(user, id),
+      maySee: (other) => !policy.ownBranchOnly(user) || branchOf(other) === (user.data.branch || ''),
+    });
   });
-  route('DELETE', /^\/api\/faces\/([\w-]+)$/, ADMIN, ({ params: [id] }) => {
+  route('DELETE', /^\/api\/faces\/([\w-]+)$/, FACE_DESK, ({ user, params: [id] }) => {
+    faceStaff(user, id);
     db.prepare('DELETE FROM faces WHERE staff_id = ?').run(id);
     store.touch('staff');
     return {};
+  });
+
+  // ---- registering a face from a one-time link ----
+  const hashCode = (code) => crypto.createHash('sha256').update(String(code ?? '')).digest('hex');
+  const linkedStaff = (code) => {
+    const link = db.prepare('SELECT * FROM face_links WHERE code_hash = ? AND expires_at > ?').get(hashCode(code), now());
+    const staff = link && auth.staffUser(link.staff_id);
+    if (!staff) throw new HttpError(404, 'bad_face_link');
+    return staff;
+  };
+  route('POST', /^\/api\/face-links\/([\w-]+)$/, FACE_DESK, ({ user, params: [id] }) => {
+    faceStaff(user, id);
+    const code = crypto.randomBytes(18).toString('base64url');
+    const expires = now() + FACE_LINK_MS;
+    // A new link replaces the one sent before it.
+    db.prepare('INSERT INTO face_links VALUES (?, ?, ?) ON CONFLICT (staff_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at').run(id, hashCode(code), expires);
+    return { code, expires };
+  });
+  route('GET', /^\/api\/face-link$/, null, ({ query }) => ({ name: linkedStaff(query.get('code')).name }));
+  route('POST', /^\/api\/face-link$/, null, ({ body }) => {
+    const { id } = linkedStaff(body.code);
+    limitAttempts(`link:${id}`);
+    return enrol(id, body, { allowed: () => linkedStaff(body.code), maySee: () => false });
   });
   route('POST', /^\/api\/address$/, ADMIN, async ({ body }) => {
     need(geo.isPoint(body), 'bad_location');
@@ -623,7 +665,7 @@ function createApp({ db, face = defaultFace, lookupAddress = geo.lookupAddress, 
       else sendFile(req, res, url);
     } catch (err) {
       if (err instanceof HttpError) sendJson(res, err.status, { error: err.code, ...err.extra });
-      else if (err instanceof defaultFace.FaceError) sendJson(res, 422, { error: err.code });
+      else if (err instanceof defaultFace.FaceError) sendJson(res, 422, { error: err.code, photo: err.photo });
       else {
         console.error(err);
         if (res.headersSent) res.end();

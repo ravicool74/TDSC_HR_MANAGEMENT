@@ -39,7 +39,7 @@ X.autoStatus=(sid,date,m)=>{
   return s;
 };
 X.modesOf=s=>({app:true,face:true,qr:false,gps:true,anywhere:false,...s?.modes});
-X.ROLES={admin:'Admin',branch:'Branch admin',manager:'Attendance and leave manager',marker:'Attendance manager',accountant:'Chartered accountant',staff:'Employee'};
+X.ROLES={admin:'Admin',branch:'Branch manager',assistant:'Assistant manager',manager:'Attendance and leave manager',marker:'Attendance manager',accountant:'Chartered accountant',staff:'Employee'};
 X.proof=p=>[p.place,p.distance!=null&&p.distance+' m from the office point',p.match!=null&&'face '+p.match+'%'].filter(Boolean).join(', ');
 /* Keeps the old pay when pay changes, so there is a history to look at. */
 const PAYKEYS=['payType','monthlySalary','payRate','sheet','breakup','addPay','addCut'];
@@ -523,7 +523,7 @@ function drawPerson(){
         return `<button type="button" class="day${fut?' fut':''}${X.hol.has(ds)?' hol':''}${ds===today?' today':''}${ds===T.S.sel?' sel':''}" data-day="${ds}"${m?` data-s="${esc(m.s)}"`:''} aria-label="${esc(nice(ds))}: ${m?esc(m.s):'not marked'}">${pad(i+1)}${tag?`<i>${esc(tag)}</i>`:''}</button>`}).join('')}</div>`;
     }
     const sel=T.S.sel&&T.S.sel.startsWith(M)&&!Pn.list?T.S.sel:'';
-    body.innerHTML=`<div class="ps-acts"><button class="btn em" type="button" id="psAll"${um.length?'':' disabled'}>Mark all present${um.length?` (${um.length})`:''}</button><button class="btn" type="button" id="psList">${Pn.list?'Calendar view':'List view'}</button><button class="btn" type="button" data-goto="checkin">Check-in screen</button></div>
+    body.innerHTML=`<div class="ps-acts"><button class="btn em" type="button" id="psAll"${um.length?'':' disabled'}>Mark all present${um.length?` (${um.length})`:''}</button><button class="btn" type="button" id="psList">${Pn.list?'Calendar view':'List view'}</button><button class="btn" type="button" data-goto="checkin">Check-in screen</button>${X.canFace()&&s.active!==false?`<button class="btn" type="button" data-face="${esc(s.id)}">${s.hasFace?'Face':'Register face'}</button><button class="btn" type="button" data-facelink="${esc(s.id)}">Send face link</button>`:''}</div>
       ${Pn.ask?`<div class="dlg on"><span>Mark ${um.length} unmarked day${um.length===1?'':'s'} up to today as present? Sundays become week off and holidays become Holiday.</span><button class="btn pri" type="button" id="psAllYes">Yes, mark them</button><button class="btn" type="button" id="psAllNo">Not now</button></div>`:''}
       <div class="tiles5">${tiles.map(([t,v,col])=>`<div style="--c:var(${col})"><span>${esc(t)}</span><b>${esc(v)}</b></div>`).join('')}</div>
       ${cal}
@@ -657,15 +657,15 @@ $('rpPdf').addEventListener('click',async()=>{const b=$('rpPdf');b.disabled=true
   b.disabled=false;b.textContent='Staff attendance reports (PDF)'});
 /* ================= Roles and sign-in ================= */
 const AUTH={role:null,sid:null,known:false};
-const ALLOWED={manager:['home','today','calendar','leave','checkin','punches','person','login','news','visits'],branch:['home','today','calendar','leave','checkin','punches','person','login','news','visits'],marker:['home','today','calendar','checkin','punches','person','login','news'],accountant:['reports','salary','payments','expenses','login'],staff:['me','person','login']};
+const ALLOWED={manager:['home','today','calendar','leave','checkin','punches','person','login','news','visits'],branch:['home','today','calendar','leave','checkin','punches','person','login','news','visits'],marker:['home','today','calendar','checkin','punches','person','login','news'],assistant:['home','today','calendar','checkin','punches','person','login','news'],accountant:['reports','salary','payments','expenses','login'],staff:['me','person','login']};
 const digits=p=>String(p||'').replace(/\D/g,'').slice(-10);
 /* The server decides who is signed in and what they may see. This only picks the screens. */
 window.tdscHost.ready.then(me=>{AUTH.role=me.role;AUTH.sid=me.id==='@admin'?null:me.id;AUTH.name=me.name;AUTH.known=true;redraw()});
 const can=v=>AUTH.role==='admin'||(ALLOWED[AUTH.role]||[]).includes(v);
-X.auth=AUTH;X.can=can;
+X.auth=AUTH;X.can=can;X.canFace=()=>['admin','manager','branch','assistant'].includes(AUTH.role);
 let roleCssFor='';
 function applyRole(){
-  document.body.classList.remove('role-admin','role-manager','role-branch','role-marker','role-accountant','role-staff','role-none');
+  document.body.classList.remove('role-admin','role-manager','role-branch','role-assistant','role-marker','role-accountant','role-staff','role-none');
   document.body.classList.add('role-'+(AUTH.role||'none'));
   if(roleCssFor!==AUTH.role){roleCssFor=AUTH.role;let st=$('roleCss');if(!st){st=document.createElement('style');st.id='roleCss';document.head.appendChild(st)}
     const all=['home','today','calendar','staff','leave','salary','checkin','punches','shifts','payments','reports','settings','expenses','visits','news','users','me'];
@@ -697,7 +697,7 @@ function drawMe(){
   $('meBody').innerHTML=`<div class="me-card"><div><b class="mebig">Hello, ${esc(s.name.split(' ')[0])}</b><div>${esc(new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'}))} · Shift ${esc(sh.name)}, ${esc(sh.start)} to ${esc(sh.end)}</div></div>
     <div>${m?.in?`Punched in at <b>${esc(m.in)}</b>${w.lateDay?` <span class="chip warn">Late ${esc(dur(w.late))}</span>`:''}`:'You have not punched in yet.'}${m?.out?`<br>Punched out at <b>${esc(m.out)}</b>, worked ${esc(dur(w.worked))}`:''}</div>
     ${m?.inAt?`<div>${esc(X.proof(m.inAt))}</div>`:''}
-    ${s.hasFace||!X.modesOf(s).face?'':'<div class="warn">Your face is not registered yet. Ask your admin to register it before you punch in.</div>'}
+    ${s.hasFace||!X.modesOf(s).face?'':'<div class="warn">Your face is not registered yet. Ask your office to register it, or to send you the link, before you punch in.</div>'}
     ${!m?.in?`<button class="btn em kbig" type="button" data-mepunch="in">Punch in</button>`:''}${m?.in&&!m.out?`<button class="btn pri kbig" type="button" data-mepunch="out">Punch out</button>`:''}
     <button class="btn" type="button" data-person="${esc(s.id)}">My attendance and payslips ›</button></div>`;
   if(!$('mlFrom').value){$('mlFrom').value=todayStr();$('mlTo').value=todayStr()}

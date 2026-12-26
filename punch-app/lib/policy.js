@@ -16,7 +16,8 @@ const PAY_FIELDS = [
   'monthlySalary', 'payRate', 'payType', 'breakup', 'sheet', 'info', 'pf', 'esi', 'pt',
   'lwf', 'addPay', 'addCut', 'payHistory', 'verify', 'custom',
 ];
-// People who mark attendance and nothing else.
+// People who mark attendance and approve nothing.
+const ATTENDANCE_ONLY = new Set(['marker', 'assistant']);
 const MARKER_READS = new Set(['staff', 'attendance', 'shifts', 'roster', 'settings', 'leaveTypes', 'leaveHolidays', 'announcements']);
 // Accountants read everything about pay and attendance, and change nothing.
 const ACCOUNTANT_HIDDEN = new Set(['staffDocs', 'reviews', 'staffNotes', 'devices', 'joinRequests', 'offices']);
@@ -35,7 +36,7 @@ const OWN_ENTRY = { attendance: 'marks', roster: 'map' };
 
 const STATUSES = new Set(['P', 'A', 'H', 'LT', 'L', 'WO', 'HL']);
 const LEAVE_TYPES = new Set(['CL', 'SL', 'PL', 'LWP']);
-const ACCESS = new Set(['staff', 'marker', 'manager', 'branch', 'accountant', 'admin']);
+const ACCESS = new Set(['staff', 'marker', 'assistant', 'manager', 'branch', 'accountant', 'admin']);
 const APPROVALS = new Set(['any', 'admin', 'two']);
 const EXPENSE_STATUSES = new Set(['pending', 'approved', 'rejected', 'paid']);
 const DEFAULT_MODES = { app: true, face: true, qr: false, gps: true, anywhere: false };
@@ -45,10 +46,13 @@ const DEFAULT_PUNCH_RULES = { matchPercent: 80, maxAccuracy: 100, headTurn: true
 const between = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 const label = (v, max) => typeof v === 'string' && v.trim() !== '' && v.length <= max;
 
+/** Branch managers and their assistants only deal with people of their own branch. */
+const ownBranchOnly = (user) => user.role === 'branch' || user.role === 'assistant';
+
 function canWrite(user, col) {
   if (user.role === 'admin') return true;
   if (user.role === 'manager' || user.role === 'branch') return MANAGER_WRITES.has(col);
-  return user.role === 'marker' && col === 'attendance';
+  return ATTENDANCE_ONLY.has(user.role) && col === 'attendance';
 }
 
 const withoutPay = ({ id, data }) => ({ id, data: Object.fromEntries(Object.entries(data).filter(([k]) => !PAY_FIELDS.includes(k))) });
@@ -67,8 +71,8 @@ function visible(user, col, docs, { branchOf = () => '', since = '' } = {}) {
   if (user.role === 'admin') return docs;
   if (user.role === 'accountant') return ACCOUNTANT_HIDDEN.has(col) ? [] : docs;
   if (user.role !== 'staff') {
-    if (MANAGER_HIDDEN.has(col) || (user.role === 'marker' && !MARKER_READS.has(col))) return [];
-    const mine = user.role === 'branch' ? forBranch(user.data.branch || '', col, docs, branchOf) : docs;
+    if (MANAGER_HIDDEN.has(col) || (ATTENDANCE_ONLY.has(user.role) && !MARKER_READS.has(col))) return [];
+    const mine = ownBranchOnly(user) ? forBranch(user.data.branch || '', col, docs, branchOf) : docs;
     return col === 'staff' ? mine.map(withoutPay) : mine;
   }
   if (col === 'announcements') return forBranch(user.data.branch || '', col, docs, branchOf);
@@ -122,4 +126,5 @@ function problem(col, id, data) {
   return null;
 }
 
-module.exports = { COLLECTIONS, DEFAULT_MODES, DEFAULT_PUNCH_RULES, LEAVE_TYPES, OWNER, canWrite, visible, problem };
+module.exports = {
+  ownBranchOnly, COLLECTIONS, DEFAULT_MODES, DEFAULT_PUNCH_RULES, LEAVE_TYPES, OWNER, canWrite, visible, problem };
