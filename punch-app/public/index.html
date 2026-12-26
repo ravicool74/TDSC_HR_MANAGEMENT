@@ -173,7 +173,10 @@
         <label>Department<input id="fDept" maxlength="60" list="depts"></label>
         <label>Phone<input id="fPhone" type="tel" maxlength="20" inputmode="tel"></label>
         <label>Joining date<input id="fJoin" type="date"></label>
-        <label>Pay type<select id="fPayType"><option value="monthly">Monthly salary</option><option value="daily">Daily wage</option><option value="hourly">Hourly wage</option><option value="weekly">Weekly wage</option></select></label>
+        <label>Pay type<select id="fPayType"><option value="sheet">Salary sheet: Basic, DA, HRA, EPF</option><option value="monthly">Monthly salary</option><option value="daily">Daily wage</option><option value="hourly">Hourly wage</option><option value="weekly">Weekly wage</option></select></label>
+        <label>Basic salary (₹)<input id="fBasic" type="number" min="0" step="1" inputmode="numeric"></label>
+        <label>Special pay (₹)<input id="fSpecial" type="number" min="0" step="1" inputmode="numeric"></label>
+        <label>Conveyance allowance (₹)<input id="fConv" type="number" min="0" step="1" inputmode="numeric"></label>
         <label id="fSalL">Monthly salary (₹)<input id="fSal" type="number" min="0" step="1" inputmode="numeric"></label>
         <label id="fRateL" hidden><span id="fRateT">Pay per day (₹)</span><input id="fRate" type="number" min="0" step="0.5" inputmode="decimal"></label>
         <label>Branch<select id="fBranch"></select></label>
@@ -181,7 +184,7 @@
         <label>Login PIN (6 digits)<input id="fPin" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off"></label>
         <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="fPf"> PF deducted</label>
         <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="fEsi"> ESI deducted</label>
-        <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="fPt"> Professional tax deducted</label>
+        <label class="chk" id="fPtL" style="align-self:end;min-height:44px"><input type="checkbox" id="fPt"> Professional tax deducted</label>
         <label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" id="fActive" checked> Currently working</label>
         <label>App access<select id="fAccess"><option value="staff">Staff: own punch in, leave and payslips</option><option value="manager">Manager: attendance and leave approval</option><option value="admin">Admin: everything</option></select></label>
         <div class="bd-row" id="fBd"><p class="note"><b>Salary breakup (optional, monthly ₹).</b> Leave empty to show one "Monthly salary" line. Anything left over shows as balance allowance. PF is worked out on Basic plus DA.</p>
@@ -215,10 +218,13 @@
         <button class="btn sq" id="pPrev" aria-label="Previous month">‹</button>
         <input type="month" id="pMonth" aria-label="Salary month">
         <button class="btn sq" id="pNext" aria-label="Next month">›</button>
+        <label class="wdl">Working days <input type="number" id="pWd" min="1" max="31" step="1" inputmode="numeric" class="lsnum"></label>
       </div>
       <div class="row">
         <select id="pBranch" aria-label="Branch" hidden></select>
         <label class="chk"><input type="checkbox" id="pOff"> Include inactive</label>
+        <button class="btn" id="pUp">Upload salary sheet</button><input type="file" id="pUpF" accept=".xlsx,.xls" hidden>
+        <button class="btn" id="pXls" hidden>Download salary sheet</button>
         <button class="btn" id="pCsv" hidden>Download register (CSV)</button>
         <button class="btn" id="pAll" hidden>Download all payslips</button>
         <button class="btn em" id="pFin" hidden>Finalise payslips</button>
@@ -237,11 +243,14 @@
     <details style="margin-top:24px">
       <summary class="note" style="cursor:pointer;min-height:44px">Salary rules used (please confirm)</summary>
       <ul class="note">
+        <li><b>Salary sheet staff.</b> Basic for the month is Basic salary ÷ working days in the month × (present + paid leave + half of each half day). DA, HRA, EPF, ESIC and PF EDLI &amp; admin charges are percentages of that Basic, set in Settings, each rounded to the rupee.</li>
+        <li>Their gross pay adds special pay, conveyance, incentive and advance salary. EPF, ESIC and PF EDLI &amp; admin charges are then cut for staff ticked for PF and ESI, along with any security deposit and advance recovery. Overtime, fines and professional tax are not applied.</li>
+        <li>Working days are the days in the month less Sundays and holidays, unless you type a number at the top. Days not yet marked pay nothing for salary sheet staff. Advance salary paid in one month is recovered from the next unless you enter another amount.</li>
         <li>Monthly staff: pay per day is the monthly salary divided by the days in that month. Weekly staff: the weekly wage divided by 7, for each day of the month.</li>
         <li>Daily-wage staff are paid for days worked (present, late, half of a half day, paid leave, and holidays if Settings says so). Hourly staff are paid for the hours between punch in and punch out, less the shift break; a day marked present without punch times counts as a full shift.</li>
         <li>Overtime, late and early-leaving fines, PF, ESI and professional tax follow the amounts in Settings.</li>
         <li>Absent and unpaid leave (LWP) cut one day's pay, a half day or half-day LWP cuts half. Days before the joining date are not paid.</li>
-        <li>Present, late, paid leave (CL, SL, PL), weekly off and days not yet marked are paid.</li>
+        <li>Present, late, paid leave (CL, SL, PL), weekly off and days not yet marked are paid for monthly staff.</li>
         <li>An advance is taken back in full from the next salary unless you enter a smaller amount. Whatever is left carries to later months once a month is finalised.</li>
         <li>Loss of pay is rounded to the nearest rupee. PF, ESI and professional tax are cut only for staff ticked for them in their staff record.</li>
       </ul>
@@ -467,8 +476,19 @@
       <div class="setg"><label class="chk"><input type="checkbox" id="st_holidayPaidDaily"> Pay daily and hourly staff for holidays</label></div>
     </div>
     <div class="box">
+      <h3>Salary sheet percentages</h3>
+      <p class="note" style="margin-top:0">For staff paid by the salary sheet. Each is a share of the Basic earned in the month. Payslips already finalised do not change.</p>
+      <div class="setg">
+        <label>DA (%)<input id="st_shDa" type="number" min="0" step="0.01"></label>
+        <label>HRA (%)<input id="st_shHra" type="number" min="0" step="0.01"></label>
+        <label>EPF (%)<input id="st_shEpf" type="number" min="0" step="0.01"></label>
+        <label>ESIC (%)<input id="st_shEsi" type="number" min="0" step="0.01"></label>
+        <label>PF EDLI &amp; admin charges (%)<input id="st_shAdm" type="number" min="0" step="0.01"></label>
+      </div>
+    </div>
+    <div class="box">
       <h3>PF, ESI and professional tax</h3>
-      <p class="note" style="margin-top:0">These apply only to staff ticked for them in their staff record. Check the rates and your state's professional tax slab with your accountant.</p>
+      <p class="note" style="margin-top:0">For staff not paid by the salary sheet. These apply only to staff ticked for them in their staff record. Check the rates and your state's professional tax slab with your accountant.</p>
       <div class="setg">
         <label>PF, employee share (%)<input id="st_pfRate" type="number" min="0" step="0.25"></label>
         <label>PF, employer share (%)<input id="st_pfEr" type="number" min="0" step="0.25"></label>
@@ -515,6 +535,7 @@
 
 <script src="host.js"></script>
 <script type="module" src="punch.js"></script>
+<script src="hr-paysheet.js"></script>
 <script src="hr-core.js"></script>
 <script src="hr-salary.js"></script>
 <script src="hr-leave.js"></script>

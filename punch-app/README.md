@@ -36,6 +36,10 @@ Repository ka `render.yaml` free plan par test ke liye hai. Free plan ka disk ha
 
 App ka link Chrome mein kholein aur **Install app** dabayein. Button na dikhe toh Chrome ke menu mein **Add to Home screen** chunein.
 
+## Salary sheet
+
+**Salary** tab office ki Excel salary sheet ke column aur formule par chalta hai. **Upload salary sheet** se bhari hui sheet (.xlsx) se staff, din aur rakam ek saath aa jate hain, aur **Download salary sheet** usi format mein formule ke saath file deta hai. Naam se staff milaya jata hai. DA, HRA, EPF, ESIC aur EDLI ke pratishat **Settings** mein hain, aur mahine ke working days Salary tab ke upar. Asli salary ki file repository mein kabhi na daalein.
+
 ## Kaun kya dekh sakta hai
 
 Yeh niyam server par lagu hote hain (`lib/policy.js`), sirf screen par nahi.
@@ -63,6 +67,7 @@ Face library do chehron ke beech doori batati hai. 80% ko 0.5 ki doori par rakha
 
 - `server.js`, `lib/`: server, permissions, face match, punch ke niyam.
 - `public/hr-*.js`, `hr.css`: HR screens. `lib/attendance.js` mein shift aur late ke niyam `hr-extras.js` ke barabar rakhein.
+- `public/hr-paysheet.js`: salary sheet ke formule, Excel layout aur upload ki file padhna.
 - `public/punch.js`, `device.js`: camera, GPS, punch log, location settings.
 - `public/vendor/`: qrcode-generator, SheetJS, jsPDF, jsPDF-AutoTable aur Schibsted Grotesk font, unke apne license ke saath.
 

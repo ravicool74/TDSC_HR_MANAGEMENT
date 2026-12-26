@@ -9,13 +9,14 @@ const rs=n=>'₹'+Number(n||0).toLocaleString('en-IN',{maximumFractionDigits:2})
 const nowMonth=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)};
 const mName=M=>{const [y,m]=M.split('-').map(Number);return new Date(y,m-1,1).toLocaleDateString('en-IN',{month:'long',year:'numeric'})};
 const key=(sid,M)=>sid+'_'+M;
-const P={branch:'',month:nowMonth(),extras:new Map(),payroll:new Map(),subs:false,edit:null,slip:null,ask:false,off:false,dl:null,msg:''};
+const P={branch:'',month:nowMonth(),extras:new Map(),payroll:new Map(),wd:{},subs:false,edit:null,slip:null,ask:false,off:false,dl:null,msg:''};
 let T=null;
 P.dl=window.tdscHost.downloads;
 
 function note(t){P.msg=t||'';const el=$('payMsg');if(el){el.textContent=P.msg;el.style.display=P.msg?'block':'none'}}
 function subscribe(){
   if(P.subs||!T?.db)return;P.subs=true;
+  T.db.doc('settings/payMonths').onSnapshot(s=>{P.wd=s.exists?s.data():{};if(T.S.view==='salary')draw()},e=>note('Working days could not load ('+e.code+').'));
   for(const [col,map] of [['payExtras',P.extras],['payroll',P.payroll]])
     T.db.collection(col).onSnapshot(snap=>{map.clear();for(const d of snap.docs)map.set(d.id,d.data());if(T.S.view==='salary')draw()},
       e=>note((col==='payroll'?'Finalised payslips':'Bonuses and advances')+' could not load ('+e.code+').'));
@@ -24,14 +25,57 @@ function subscribe(){
 /* Advance still owed before month M: advances given in earlier months minus recoveries in earlier finalised payslips. */
 function advBefore(sid,M){
   let b=0;
-  for(const x of P.extras.values())if(x.staffId===sid&&x.month<M)b+=num(x.advance);
-  for(const x of P.payroll.values())if(x.staffId===sid&&x.month<M)b-=num(x.advanceRecovered);
+  for(const x of P.extras.values())if(x.staffId===sid&&x.month<M)b+=num(x.advance)+num(x.advPaid);
+  for(const x of P.payroll.values())if(x.staffId===sid&&x.month<M)b-=num(x.advanceRecovered)-num(x.advanceUntracked);
   return r2(Math.max(0,b));
+}
+/* Working days in a month: typed in, or the days that are neither a Sunday nor a holiday. */
+const isOff=(ds,hol)=>new Date(ds+'T00:00').getDay()===0||hol.has(ds);
+function holidays(M){
+  const out=new Set();
+  for(const d of window.tdscX.hol.keys())if(d.startsWith(M))out.add(d);
+  for(const [d,marks] of Object.entries(T.att))if(d.startsWith(M)&&Object.values(marks).some(m=>m?.s==='HL'))out.add(d);
+  return out;
+}
+const daysIn=M=>{const [y,m]=M.split('-').map(Number);return new Date(y,m,0).getDate()};
+function autoWorkDays(M){const hol=holidays(M);let w=0;for(let d=1;d<=daysIn(M);d++)if(!isOff(M+'-'+pad(d),hol))w++;return w}
+const workDays=M=>num(P.wd[M])||autoWorkDays(M);
+/* The month's day counts for the salary sheet. Unmarked Sundays and holidays count as off. */
+function sheetDays(s,M){
+  const c={P:0,A:0,H:0,PL:0,UL:0,WO:0,HL:0},hol=holidays(M);let none=0,pre=0;
+  for(let d=1;d<=daysIn(M);d++){
+    const ds=M+'-'+pad(d);if(s.joinDate&&ds<s.joinDate){pre++;continue}
+    const k=T.markOf(ds,s.id);
+    if(!k){if(hol.has(ds))c.HL++;else if(isOff(ds,hol))c.WO++;else none++}
+    else if(k.s==='LT')c.P++;
+    else if(k.s==='L'){const f=k.half?.5:1;c[k.lt==='LWP'?'UL':'PL']+=f;if(k.half)c.P+=.5}
+    else c[k.s]++;
+  }
+  return {c,none,pre};
+}
+/* Staff paid by the office's salary sheet. The formulas are in hr-paysheet.js. */
+function calcSheet(s,M){
+  const x=P.extras.get(key(s.id,M))||{},B=s.sheet||{},R=window.tdscX.rules,auto=sheetDays(s,M),wd=workDays(M);
+  const days=Object.fromEntries(Object.entries(auto.c).map(([k,v])=>[k,x.att?.[k]??v])),none=x.att?.P!=null?0:auto.none;
+  const pay={basic:x.basic??B.basic,special:x.special??B.special,conv:x.conv??B.conv,incentive:x.bonus,advPaid:x.advPaid,deposit:x.deposit,instalment:x.instalment};
+  const run=recover=>window.tdscSheet.calc({days,pay:{...pay,recover},wd,rates:R,epfCut:s.pf,esiCut:s.esi});
+  const before=advBefore(s.id,M),given=num(x.advance),due=r2(before+given),room=Math.max(0,run(0).net);
+  const rec=r2(Math.min(room,x.recover==null||x.recover===''?due:num(x.recover))),t=run(rec);
+  return {staffId:s.id,code:s.code||'',name:s.name||'',role:s.role||'',department:s.department||'',branch:s.branch||'',joinDate:s.joinDate||'',
+    month:M,days:daysIn(M),payType:'sheet',sheet:t,
+    counts:{P:t.days.P,LT:0,H:t.days.H,A:t.days.A,paidLeave:t.days.PL,LWP:t.days.UL,WO:t.days.WO,HL:t.days.HL,none,pre:auto.pre},
+    paidDays:t.paidDays,lopDays:r2(Math.max(0,wd-t.paidDays)),dayRate:wd?r2(t.basicFull/wd):0,
+    gross:t.basicFull,lopAmount:t.basicFull-t.basic,allowances:r2(t.gross-t.basic-t.incentive),bonus:t.incentive,bonusNote:x.bonusNote||'',
+    otPay:0,otMin:0,lateFine:0,earlyFine:0,pf:t.epfDed+t.admDed,pfEr:0,esi:t.esiDed,esiEr:0,pt:0,breakup:null,otherDeduction:0,otherNote:'',
+    advanceBefore:before,advanceGiven:given,advanceNote:x.advanceNote||'',advanceRecovered:rec,
+    advanceUntracked:r2(Math.max(0,rec-due)), // recovered against an advance the app has no record of
+    advanceBalance:r2(Math.max(0,due-rec)+t.advPaid),net:r2(t.net),noSalary:pay.basic==null||pay.basic===''};
 }
 /* Pay rules: day rate = monthly salary / days in month (owner's choice).
    Absent = 1 day cut, half day = 0.5, LWP = 1 (0.5 if half), days before joining = 1.
    Present, late, paid leave (CL/SL/PL), weekly off and unmarked days are paid. */
 function calc(s,M){
+  if(s.payType==='sheet')return calcSheet(s,M);
   const X=window.tdscX,R=X.rules,pt=s.payType||'monthly';
   const [y,m]=M.split('-').map(Number),n=new Date(y,m,0).getDate();
   const c={P:0,LT:0,H:0,A:0,paidLeave:0,LWP:0,WO:0,HL:0,none:0,pre:0};let lop=0;
@@ -110,11 +154,12 @@ function words(x){
 
 /* ---------- payslip markup (shared by preview and download) ---------- */
 function slipBody(r){
+  const sh=r.sheet;
   const c=r.counts||{};
   const pt=r.payType||'monthly',dur=m=>{m=Math.round(m||0);const h=Math.floor(m/60);return (h?h+'h ':'')+(m%60)+'m'};
   const basic=pt==='daily'?`Wages (${r.workDays} day${r.workDays===1?'':'s'} × ${rs(r.payRate)})`:pt==='hourly'?`Wages (${r.hours} hours × ${rs(r.payRate)})`:pt==='weekly'?`Weekly wage (${rs(r.payRate)} a week)`:'Monthly salary';
-  const earn=[...(r.breakup&&r.breakup.length?r.breakup:[[basic,r.gross]]),r.otPay?['Overtime ('+dur(r.otMin)+')',r.otPay]:null,r.bonus?['Bonus'+(r.bonusNote?' ('+r.bonusNote+')':''),r.bonus]:null].filter(Boolean);
-  const ded=[r.lopAmount?['Loss of pay ('+r.lopDays+' day'+(r.lopDays===1?'':'s')+')',r.lopAmount]:null,
+  const earn=sh?[['Basic salary',sh.basic],['Dearness allowance (DA)',sh.da],['House rent allowance (HRA)',sh.hra],['EPF',sh.epf],['ESIC',sh.esi],['PF EDLI & admin charges',sh.adm],['Special pay',sh.special],['Conveyance allowance',sh.conv],['Incentive'+(r.bonusNote?' ('+r.bonusNote+')':''),sh.incentive],['Advance salary',sh.advPaid]].filter(([,v],i)=>v||i<3):[...(r.breakup&&r.breakup.length?r.breakup:[[basic,r.gross]]),r.otPay?['Overtime ('+dur(r.otMin)+')',r.otPay]:null,r.bonus?['Bonus'+(r.bonusNote?' ('+r.bonusNote+')':''),r.bonus]:null].filter(Boolean);
+  const ded=sh?[['EPF',sh.epfDed],['ESIC',sh.esiDed],['PF EDLI & admin charges',sh.admDed],['Security deposit',sh.deposit],['Advance salary recovery'+(sh.instalment?' ('+sh.instalment+')':''),sh.recover]].filter(x=>x[1]):[r.lopAmount?['Loss of pay ('+r.lopDays+' day'+(r.lopDays===1?'':'s')+')',r.lopAmount]:null,
     r.lateFine?['Late fine ('+r.lateDays+' late day'+(r.lateDays===1?'':'s')+')',r.lateFine]:null,
     r.earlyFine?['Early leaving fine ('+r.earlyDays+' day'+(r.earlyDays===1?'':'s')+')',r.earlyFine]:null,
     r.pf?['Provident fund (PF)',r.pf]:null,r.esi?['ESI',r.esi]:null,r.pt?['Professional tax',r.pt]:null,
@@ -122,12 +167,12 @@ function slipBody(r){
     r.advanceRecovered?['Advance recovered',r.advanceRecovered]:null].filter(Boolean);
   const tE=earn.reduce((a,x)=>a+x[1],0),tD=ded.reduce((a,x)=>a+x[1],0);
   const li=a=>a.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${esc(rs(v))}</td></tr>`).join('')||'<tr><td>None</td><td class="n">₹0</td></tr>';
-  const att=[['Days in month',r.days],pt==='daily'?['Days worked',r.workDays]:pt==='hourly'?['Hours worked',r.hours]:['Paid days',r.paidDays],['Present',c.P],['Late',c.LT],['Half day',c.H],['Absent',c.A],['Paid leave',c.paidLeave],['Unpaid leave (LWP)',c.LWP],['Weekly off',c.WO],['Holiday',c.HL||0],['Not marked'+(pt==='daily'||pt==='hourly'?'':' (paid)'),c.none],r.otMin?['Overtime',dur(r.otMin)]:null,r.lateDays?['Late days',r.lateDays]:null,c.pre?['Before joining',c.pre]:null].filter(Boolean);
+  const att=[['Days in month',r.days],pt==='daily'?['Days worked',r.workDays]:pt==='hourly'?['Hours worked',r.hours]:['Paid days',r.paidDays],sh?['Working days',sh.wd]:null,['Present',c.P],['Late',c.LT],['Half day',c.H],['Absent',c.A],['Paid leave',c.paidLeave],['Unpaid leave (LWP)',c.LWP],['Weekly off',c.WO],['Holiday',c.HL||0],['Not marked'+(pt==='daily'||pt==='hourly'||sh?'':' (paid)'),c.none],r.otMin?['Overtime',dur(r.otMin)]:null,r.lateDays?['Late days',r.lateDays]:null,c.pre?['Before joining',c.pre]:null].filter(Boolean);
   return `<div class="ps">
   <div class="ps-hd">${window.tdscLogo?`<img src="${window.tdscLogo}" alt="" style="width:54px;height:51px;background:#fff;border-radius:8px;padding:2px">`:''}<div style="flex:1"><b>${esc(window.tdscX?.rules.coName||'TDSC')}</b><span>Payslip for ${esc(mName(r.month))}${r.branch?' · '+esc(r.branch):''}</span></div><div class="ps-st">${r.final?'Final':'Draft, not finalised'}</div></div>
   <table class="ps-id"><tr><td>Name</td><td><b>${esc(r.name)}</b></td><td>Staff ID</td><td>${esc(r.code)}</td></tr>
   <tr><td>Role</td><td>${esc(r.role)}</td><td>Department</td><td>${esc(r.department)}</td></tr>
-  <tr><td>Joined</td><td>${esc(r.joinDate)}</td><td>Pay per day</td><td>${esc(rs(r.dayRate))}</td></tr></table>
+  <tr><td>Joined</td><td>${esc(r.joinDate)}</td><td>${sh?'Basic per day':'Pay per day'}</td><td>${esc(rs(r.dayRate))}</td></tr></table>
   <div class="ps-att">${att.map(([k,v])=>`<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>
   <div class="ps-two"><table><thead><tr><th>Earnings</th><th class="n">Amount</th></tr></thead><tbody>${li(earn)}</tbody><tfoot><tr><td>Total earnings</td><td class="n">${esc(rs(tE))}</td></tr></tfoot></table>
   <table><thead><tr><th>Deductions</th><th class="n">Amount</th></tr></thead><tbody>${li(ded)}</tbody><tfoot><tr><td>Total deductions</td><td class="n">${esc(rs(tD))}</td></tr></tfoot></table></div>
@@ -165,6 +210,101 @@ function csv(list){
   return [h,...list.map(r=>[r.code,r.name,r.role,r.department,r.branch,r.payType||'monthly',r.days,r.paidDays,r.workDays??'',r.hours??'',r.lopDays,r.gross,r.lopAmount,r.otMin||0,r.otPay||0,r.bonus,r.lateFine||0,r.earlyFine||0,r.pf||0,r.esi||0,r.pt||0,r.otherDeduction,r.advanceGiven,r.advanceRecovered,r.advanceBalance,r.net,r.pfEr||0,r.esiEr||0,r.final?'Final':'Draft'])].map(a=>a.map(q).join(',')).join('\n');
 }
 
+/* ---------- salary sheet ---------- */
+const byBranch=list=>{
+  const order=['',...(window.tdscX?.rules.branches||[])],at=b=>order.includes(b)?order.indexOf(b):order.length,m=new Map();
+  for(const r of list){if(!m.has(r.branch))m.set(r.branch,[]);m.get(r.branch).push(r)}
+  return [...m].sort((a,b)=>at(a[0])-at(b[0])).map(([branch,rows])=>({branch,rows}));
+};
+const GROUPS=[
+  ['Attendance',[['Present',s=>s.days.P],['Absent',s=>s.days.A],['Half day',s=>s.days.H],['Paid leave',s=>s.days.PL],['Unpaid leave',s=>s.days.UL],['Week off',s=>s.days.WO],['Holiday',s=>s.days.HL],['Total',s=>s.total],['Paid days',s=>s.paidDays]],1],
+  ['Earnings',[['Basic (full month)',s=>s.basicFull],['Basic (earned)',s=>s.basic],['DA',s=>s.da],['HRA',s=>s.hra],['EPF',s=>s.epf],['ESIC',s=>s.esi],['PF EDLI & admin',s=>s.adm],['Special pay',s=>s.special],['Conveyance',s=>s.conv],['Incentive',s=>s.incentive],['Advance salary',s=>s.advPaid],['Gross pay',s=>s.gross,1]]],
+  ['Deductions',[['EPF',s=>s.epfDed],['ESIC',s=>s.esiDed],['PF EDLI & admin',s=>s.admDed],['Security deposit',s=>s.deposit],['Advance recovery',s=>s.recover],['Instalment',s=>s.instalment],['Total deduction',s=>s.deductions,1]]],
+  ['Payable',[['Net payable',s=>s.net,1],['Advance still owed',(s,r)=>r.advanceBalance]]],
+];
+function sheetTable(list){
+  const each=fn=>GROUPS.map(([,cols,plain])=>cols.map((c,i)=>fn(c,i===0?' gs':'',plain)).join('')).join('');
+  const show=v=>typeof v==='number'?v.toLocaleString('en-IN'):v;
+  const wide=2+GROUPS.reduce((a,g)=>a+g[1].length,0);
+  return `<div class="scroll" tabindex="0" role="region" aria-label="Salary sheet"><table class="paysheet"><thead><tr><th class="nm"></th>${GROUPS.map(([t,c])=>`<th class="gs" colspan="${c.length}">${t}</th>`).join('')}<th></th></tr>
+    <tr><th class="nm">Name</th>${each(([t],g)=>`<th class="${g}">${esc(t)}</th>`)}<th></th></tr></thead><tbody>${
+    byBranch(list).map(({branch,rows})=>(branch?`<tr class="br"><th class="nm">${esc(branch)}</th><td colspan="${wide-1}"></td></tr>`:'')+rows.map(r=>`<tr class="${P.slip===r.staffId?'psel':''}"><td class="nm"><b>${esc(r.name)}</b>${r.final?' <span class="tag fin">Final</span>':r.noSalary?' <span class="tag">No basic salary set</span>':''}<br><small class="note">${esc([r.code,r.role].filter(Boolean).join(' · '))}</small></td>${
+      each(([,v,strong],g)=>`<td class="num${g}">${strong?'<b>':''}${esc(show(v(r.sheet,r)))}${strong?'</b>':''}</td>`)}<td><div class="row" style="flex-wrap:nowrap">${r.final?`<button class="btn" data-reopen="${esc(r.staffId)}">Reopen</button>`:`<button class="btn" data-extra="${esc(r.staffId)}">Edit</button>`}<button class="btn" data-slip="${esc(r.staffId)}">Payslip</button></div></td></tr>`).join('')).join('')
+  }</tbody><tfoot><tr><td class="nm">Total</td>${each(([t,v],g,plain)=>`<td class="num${g}">${plain||t==='Instalment'?'':esc(show(r2(list.reduce((a,r)=>a+num(v(r.sheet,r)),0))))}</td>`)}<td></td></tr></tfoot></table></div>`;
+}
+async function excelLib(){
+  try{return await window.tdscX.loadLib('vendor/xlsx-0.18.5.js','XLSX')}
+  catch(e){note('The Excel tool could not load. Check your connection and try again.');return null}
+}
+async function downloadSheet(){
+  const XL=await excelLib();if(!XL)return;
+  const wb=XL.utils.book_new(),list=rows().filter(r=>r.sheet),R=window.tdscX.rules;
+  XL.utils.book_append_sheet(wb,window.tdscSheet.worksheet(byBranch(list),{company:R.coName||'TDSC',month:mName(P.month)}),mName(P.month));
+  await save(`TDSC salary sheet ${P.month}${P.branch?' '+P.branch.replace(/[^\w -]/g,''):''}.xlsx`,new Blob([XL.write(wb,{bookType:'xlsx',type:'array'})]));
+}
+
+/* Upload: read the file, show what will change, and save only when asked. */
+const norm=n=>String(n).trim().replace(/\s+/g,' ').toLowerCase();
+async function readUpload(file){
+  closeEdit();P.up=null;note('');
+  const XL=await excelLib();if(!XL)return;
+  let got=null;try{got=window.tdscSheet.read(XL,XL.read(await file.arrayBuffer()))}catch(e){/* not a workbook */}
+  if(!got){note('No salary sheet was found in that file. It needs a heading row with Name, Present, Basic Salary and Net Payable.');return}
+  const month=window.tdscSheet.monthInName(file.name);if(month){P.month=month;T.watchMonth(month)}
+  P.up={...got,file:file.name};draw();drawUpload();$('pEdit').scrollIntoView({block:'start'});
+}
+function planUpload(){
+  const M=P.month,wd=P.up.wd||workDays(M),byName=new Map();
+  for(const s of T.staffList(true)){const k=norm(s.name);byName.set(k,byName.has(k)?null:s)}
+  const seen=new Set(),out={add:[],update:[],skip:[],differ:[],wd,net:0};
+  for(const row of P.up.rows){
+    const k=norm(row.name),s=byName.get(k);
+    if(seen.has(k)||s===null){out.skip.push(row.name+' (same name twice)');continue}
+    seen.add(k);
+    if(s&&P.payroll.has(key(s.id,M))){out.skip.push(row.name+' (payslip already final)');continue}
+    const t=window.tdscSheet.calc({days:row.days,pay:row,wd,rates:window.tdscX.rules,epfCut:row.epfCut,esiCut:row.esiCut});
+    if(Math.abs(t.net-row.net)>=1)out.differ.push(`${row.name}: ${rs(t.net)} here, ${rs(row.net)} in the file`);
+    out.net+=t.net;(s?out.update:out.add).push({row,s});
+  }
+  return out;
+}
+function drawUpload(){
+  const p=planUpload(),n=p.add.length+p.update.length,li=a=>`<ul class="note">${a.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`;
+  $('pEdit').innerHTML=`<form id="upForm" class="peform"><h2>Save this sheet as ${esc(mName(P.month))}?</h2>
+  <p>${esc(P.up.file)}, tab "${esc(P.up.tab)}". Change the month at the top if this is not right.</p>
+  <p><b>${p.add.length}</b> new staff will be added and <b>${p.update.length}</b> matched by name will be updated to the salary sheet. The month will have <b>${p.wd}</b> working days. Net payable comes to <b>${esc(rs(p.net))}</b>.</p>
+  ${p.differ.length?`<p class="warn">Net pay is different for ${p.differ.length} staff:</p>${li(p.differ)}`:n?'<p>Net pay matches the file for everyone.</p>':''}
+  ${p.skip.length?`<p class="warn">Left out:</p>${li(p.skip)}`:''}
+  <p class="note">The day counts and amounts in the file replace anything entered for this month. New staff still need a mobile number and PIN in Staff before they can sign in.</p>
+  <div class="row"><button class="btn pri" type="submit" id="upSave"${n?'':' disabled'}>Save ${n} staff</button><button class="btn" type="button" id="peCancel">Cancel</button></div></form>`;
+}
+async function saveUpload(){
+  const M=P.month,p=planUpload(),X=window.tdscX,now=new Date().toISOString();$('upSave').disabled=true;
+  let done=0;const all=[...p.add,...p.update];
+  try{
+    const extra=[...new Set(all.map(({row})=>row.branch))].filter(b=>b&&!X.rules.branches.includes(b));
+    if(extra.length){const R={...X.rules,branches:[...X.rules.branches,...extra]};await T.db.doc('settings/rules').set(R);X.rules=R}
+    await setWorkDays(p.wd,true);
+    let next=Number(/\d+$/.exec(T.nextCode())[0]);
+    for(const {row,s} of all){
+      const pay={payType:'sheet',sheet:{...s?.sheet,basic:row.basic,special:row.special},pf:row.epfCut,esi:row.esiCut,pin:''};
+      if(row.role)pay.role=row.role;if(row.branch)pay.branch=row.branch;
+      let id=s?.id;
+      if(id){const {id:_,...old}=s;await T.db.doc('staff/'+id).set({...old,...pay})}
+      else id=(await T.db.collection('staff').add({code:'TDSC-'+String(next++).padStart(3,'0'),name:row.name,role:'',department:'',phone:'',joinDate:'',monthlySalary:null,payRate:null,branch:'',shiftId:'',pt:false,access:'staff',breakup:null,active:true,createdAt:now,...pay})).id;
+      const k=key(id,M),rec={...P.extras.get(k),staffId:id,month:M,att:row.days,basic:row.basic,special:row.special,conv:row.conv,bonus:row.incentive,advPaid:row.advPaid,deposit:row.deposit,recover:row.recover,instalment:row.instalment,updatedAt:now};
+      await T.db.doc('payExtras/'+k).set(rec);P.extras.set(k,rec);done++;
+      $('upSave').textContent=`Saved ${done} of ${all.length}…`;
+    }
+    P.up=null;closeEdit();note(`Saved ${done} staff for ${mName(M)}. Check the sheet below, then finalise.`);
+  }catch(e){P.up=null;closeEdit();note(`Saved ${done} of ${all.length} staff, then stopped (${e?.code||'error'}). Upload the file again to finish.`)}
+  draw();
+}
+async function setWorkDays(n,keep){
+  const next={...P.wd};if(n>=1&&n<=31&&(keep||n!==autoWorkDays(P.month)))next[P.month]=n;else delete next[P.month];
+  await T.db.doc('settings/payMonths').set(next);P.wd=next;
+}
+
 /* ---------- draw ---------- */
 function draw(){
   if(!T)return;
@@ -174,26 +314,29 @@ function draw(){
   const list=rows(),M=P.month;
   const tot=k=>list.reduce((a,r)=>a+num(r[k]),0);
   const open=list.filter(r=>!r.final&&!r.noSalary),unmarked=list.filter(r=>!r.final).reduce((a,r)=>a+(r.counts?.none||0),0);
-  $('pSum').innerHTML=[['Staff',list.length],['Base pay',rs(tot('gross'))],['Loss of pay',rs(tot('lopAmount'))],['Overtime',rs(tot('otPay'))],['Bonuses',rs(tot('bonus'))],['Fines',rs(tot('lateFine')+tot('earlyFine'))],['PF, ESI and PT',rs(tot('pf')+tot('esi')+tot('pt'))],['Advances recovered',rs(tot('advanceRecovered'))]]
+  const sheet=list.filter(r=>r.sheet),plain=list.filter(r=>!r.sheet),st=k=>sheet.reduce((a,r)=>a+num(r.sheet[k]),0);
+  if(document.activeElement!==$('pWd'))$('pWd').value=workDays(M);
+  $('pSum').innerHTML=(sheet.length&&!plain.length?[['Staff',list.length],['Basic earned',rs(st('basic'))],['Gross pay',rs(st('gross'))],['EPF, ESIC and EDLI cut',rs(st('epfDed')+st('esiDed')+st('admDed'))],['Advances recovered',rs(st('recover'))],['Total deduction',rs(st('deductions'))]]:[['Staff',list.length],['Base pay',rs(tot('gross'))],['Loss of pay',rs(tot('lopAmount'))],['Overtime',rs(tot('otPay'))],['Bonuses',rs(tot('bonus'))],['Fines',rs(tot('lateFine')+tot('earlyFine'))],['PF, ESI and PT',rs(tot('pf')+tot('esi')+tot('pt'))],['Advances recovered',rs(tot('advanceRecovered'))],...(sheet.length?[['Allowances',rs(tot('allowances'))]]:[])])
     .map(([k,v])=>`<div><b>${esc(v)}</b><span>${k}</span></div>`).join('')+`<div class="pk"><b>${esc(rs(tot('net')))}</b><span>Net pay · ${esc(mName(M))}</span></div>`;
   $('pFin').hidden=!open.length;$('pFin').textContent='Finalise '+open.length+' payslip'+(open.length===1?'':'s');
   $('pAsk').classList.toggle('on',P.ask&&open.length>0);
   $('pAskT').textContent=`Finalise ${open.length} payslip${open.length===1?'':'s'} for ${mName(M)}? This saves the amounts as they are now and records advance recoveries. You can reopen a payslip later.`;
-  for(const id of ['pCsv','pAll'])$(id).hidden=!P.dl||!list.length;
-  $('pWarn').textContent=unmarked?`${unmarked} staff-day${unmarked===1?' is':'s are'} not marked yet in ${mName(M)}. Monthly and weekly staff are paid for them, daily and hourly staff are not; mark them in Attendance.`:'';
-  if(!T.staffList(true).length){$('pList').innerHTML=`<div class="empty"><b>No staff yet</b><p class="note">Add staff with their monthly salary in the Staff tab, then their pay appears here.</p></div>`;$('pSlip').innerHTML='';return}
-  $('pList').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>ID</th><th>Name</th><th style="text-align:end">Base pay</th><th style="text-align:end">Paid days</th><th style="text-align:end">Loss of pay</th><th style="text-align:end">Overtime and bonus</th><th style="text-align:end">Fines and statutory</th><th style="text-align:end">Advance cut</th><th style="text-align:end">Net pay</th><th></th></tr></thead><tbody>${
-    list.map(r=>`<tr class="${P.slip===r.staffId?'psel':''}"><td>${esc(r.code)}</td><td><b>${esc(r.name)}</b> ${r.final?'<span class="tag fin">Final</span>':r.noSalary?'<span class="tag">No salary set</span>':''}</td>
+  $('pAll').hidden=!P.dl||!list.length;$('pCsv').hidden=!P.dl||!plain.length;$('pXls').hidden=!P.dl||!sheet.length;
+  $('pWarn').textContent=unmarked?`${unmarked} staff-day${unmarked===1?' is':'s are'} not marked yet in ${mName(M)}. Monthly and weekly staff are paid for them; salary sheet, daily and hourly staff are not. Mark them in Attendance.`:'';
+  if(!T.staffList(true).length){$('pList').innerHTML=`<div class="empty"><b>No staff yet</b><p class="note">Upload your salary sheet to add everyone at once, or add staff one by one in the Staff tab.</p></div>`;$('pSlip').innerHTML='';return}
+  $('pList').innerHTML=(sheet.length?sheetTable(sheet):'')+(!plain.length?'':`<div class="scroll"><table class="stack"><thead><tr><th>ID</th><th>Name</th><th style="text-align:end">Base pay</th><th style="text-align:end">Paid days</th><th style="text-align:end">Loss of pay</th><th style="text-align:end">Overtime and bonus</th><th style="text-align:end">Fines and statutory</th><th style="text-align:end">Advance cut</th><th style="text-align:end">Net pay</th><th></th></tr></thead><tbody>${
+    plain.map(r=>`<tr class="${P.slip===r.staffId?'psel':''}"><td>${esc(r.code)}</td><td><b>${esc(r.name)}</b> ${r.final?'<span class="tag fin">Final</span>':r.noSalary?'<span class="tag">No salary set</span>':''}</td>
     <td class="num">${esc(rs(r.gross))}</td><td class="num">${(r.payType||'monthly')==='hourly'?esc(r.hours)+' h':(r.payType||'monthly')==='daily'?esc(r.workDays)+' days':esc(r.paidDays)+' / '+esc(r.days)}</td><td class="num">${esc(rs(r.lopAmount))}</td><td class="num">${esc(rs(num(r.otPay)+num(r.bonus)))}</td><td class="num">${esc(rs(num(r.lateFine)+num(r.earlyFine)+num(r.pf)+num(r.esi)+num(r.pt)))}</td>
     <td class="num">${esc(rs(r.advanceRecovered))}${r.advanceBalance?`<br><small class="note">${esc(rs(r.advanceBalance))} left</small>`:''}</td><td class="num"><b>${esc(rs(r.net))}</b></td>
     <td><div class="row" style="justify-content:end">${r.final?`<button class="btn" data-reopen="${esc(r.staffId)}">Reopen</button>`:`<button class="btn" data-extra="${esc(r.staffId)}">Bonus / advance</button>`}<button class="btn" data-slip="${esc(r.staffId)}">Payslip</button></div></td></tr>`).join('')
-  }</tbody></table></div>`;
+  }</tbody></table></div>`);
   const sr=list.find(r=>r.staffId===P.slip);
   $('pSlip').innerHTML=sr?`<div class="bar" style="margin-top:28px"><h2>Payslip · ${esc(sr.name)}</h2><div class="row">${P.dl?`<button class="btn pri" data-dlslip="${esc(sr.staffId)}">Download payslip</button>`:''}<button class="btn" data-close="1">Close</button></div></div>${slipBody(sr)}`:'';
 }
 function openEdit(sid){
   P.edit=sid;const s=T.staff.get(sid);if(!s){closeEdit();return}
   const x=P.extras.get(key(sid,P.month))||{},r=calc(s,P.month);
+  if(r.sheet){openSheetEdit(s,x,r);return}
   $('pEdit').innerHTML=`<form id="peForm" class="peform" autocomplete="off"><h2>${esc(s.name)} · ${esc(mName(P.month))}</h2>
   <div class="grid">
    <label>Bonus (₹)<input id="peBonus" type="number" min="0" step="1" inputmode="numeric" value="${esc(x.bonus??'')}"></label>
@@ -208,10 +351,26 @@ function openEdit(sid){
   <div class="row"><button class="btn pri" type="submit" id="peSave">Save</button><button class="btn" type="button" id="peCancel">Cancel</button></div></form>`;
   $('peBonus').focus();
 }
-function closeEdit(){P.edit=null;$('pEdit').innerHTML=''}
+const DAYF=[['P','Present'],['A','Absent'],['H','Half day'],['PL','Paid leave'],['UL','Unpaid leave'],['WO','Week off'],['HL','Holiday']];
+const PAYF=[['basic','Basic salary (full month, ₹)'],['special','Special pay (₹)'],['conv','Conveyance allowance (₹)'],['bonus','Incentive (₹)'],['advPaid','Advance salary paid with this salary (₹)'],['advance','Advance already given this month (₹)'],['deposit','Security deposit to cut (₹)'],['recover','Advance recovery (₹)']];
+function openSheetEdit(s,x,r){
+  const auto=sheetDays(s,P.month).c,hint={basic:s.sheet?.basic,special:s.sheet?.special,conv:s.sheet?.conv,recover:rs(r2(r.advanceBefore+r.advanceGiven))+' owed'};
+  const f=(id,label,v,ph,step)=>`<label>${label}<input id="${id}" type="number" min="0" step="${step}" inputmode="decimal" placeholder="${esc(ph??0)}" value="${esc(v??'')}"></label>`;
+  $('pEdit').innerHTML=`<form id="peForm" class="peform" autocomplete="off"><h2>${esc(s.name)} · ${esc(mName(P.month))}</h2>
+  <h3>Days</h3><p class="note">Empty boxes use the attendance marks, shown in grey.</p><div class="grid">${DAYF.map(([k,l])=>f('sd_'+k,l,x.att?.[k],auto[k],.5)).join('')}</div>
+  <h3>Amounts for this month</h3><p class="note">Empty boxes use the staff record. An empty advance recovery takes back everything owed; enter 0 to skip this month.</p>
+  <div class="grid">${PAYF.map(([k,l])=>f('sp_'+k,l,x[k],hint[k],1)).join('')}<label>Instalment<input id="sp_instalment" maxlength="20" placeholder="e.g. 2/5" value="${esc(x.instalment||'')}"></label></div>
+  <div class="row"><button class="btn pri" type="submit" id="peSave">Save</button><button class="btn" type="button" id="peCancel">Cancel</button></div></form>`;
+  $('sd_P').focus();
+}
+function sheetEntry(sid){
+  const n=id=>$(id).value.trim()===''?null:Math.max(0,Number($(id).value)),att=Object.fromEntries(DAYF.map(([k])=>[k,n('sd_'+k)]).filter(([,v])=>v!==null));
+  return {...P.extras.get(key(sid,P.month)),staffId:sid,month:P.month,att:Object.keys(att).length?att:null,...Object.fromEntries(PAYF.map(([k])=>[k,n('sp_'+k)])),instalment:$('sp_instalment').value.trim(),updatedAt:new Date().toISOString()};
+}
+function closeEdit(){P.edit=null;P.up=null;$('pEdit').innerHTML=''}
 async function saveEdit(){
-  const sid=P.edit,v=id=>$(id).value.trim(),n=id=>v(id)===''?null:Math.max(0,Number(v(id)));
-  const rec={staffId:sid,month:P.month,bonus:n('peBonus'),bonusNote:v('peBonusNote'),advance:n('peAdv'),advanceNote:v('peAdvNote'),recover:n('peRec'),otherDeduction:n('peOther'),otherNote:v('peOtherNote'),updatedAt:new Date().toISOString()};
+  const sid=P.edit,bySheet=!!$('sd_P'),v=id=>$(id).value.trim(),n=id=>v(id)===''?null:Math.max(0,Number(v(id)));
+  const rec=bySheet?sheetEntry(sid):{staffId:sid,month:P.month,bonus:n('peBonus'),bonusNote:v('peBonusNote'),advance:n('peAdv'),advanceNote:v('peAdvNote'),recover:n('peRec'),otherDeduction:n('peOther'),otherNote:v('peOtherNote'),updatedAt:new Date().toISOString()};
   $('peSave').disabled=true;
   try{await T.db.doc('payExtras/'+key(sid,P.month)).set(rec);P.extras.set(key(sid,P.month),rec);closeEdit();note('');draw()}
   catch(e){note('Could not save ('+(e?.code||'error')+'). Please try again.');$('peSave').disabled=false}
@@ -230,18 +389,23 @@ addEventListener('tdsc:render',e=>{
   if(!window.tdsc)return;T=window.tdsc;subscribe();
   if(e.detail?.view==='salary'){T.watchMonth(P.month);draw()}
 });
-const shift=k=>{const [y,m]=P.month.split('-').map(Number),d=new Date(y,m-1+k,1);P.month=d.getFullYear()+'-'+pad(d.getMonth()+1);P.ask=false;closeEdit();T?.watchMonth(P.month);draw()};
+const monthChanged=M=>{P.month=M;P.ask=false;T?.watchMonth(M);if(P.up)drawUpload();else closeEdit();draw()};
+const shift=k=>{const [y,m]=P.month.split('-').map(Number),d=new Date(y,m-1+k,1);monthChanged(d.getFullYear()+'-'+pad(d.getMonth()+1))};
 $('pPrev').addEventListener('click',()=>shift(-1));$('pNext').addEventListener('click',()=>shift(1));
-$('pMonth').addEventListener('change',e=>{if(e.target.value){P.month=e.target.value;P.ask=false;closeEdit();T?.watchMonth(P.month);draw()}});
+$('pMonth').addEventListener('change',e=>{if(e.target.value)monthChanged(e.target.value)});
 $('pOff').addEventListener('change',e=>{P.off=e.target.checked;draw()});
 $('pBranch').addEventListener('change',e=>{P.branch=e.target.value;draw()});
 window.tdscPay={P,calc,rows,advBefore,key,slipBody,slipFile,openEdit,draw:()=>{if(T?.S.view==='salary')draw()},watch:()=>{if(window.tdsc){T=window.tdsc;subscribe()}}};
 $('pFin').addEventListener('click',()=>{P.ask=true;draw()});
 $('pAskNo').addEventListener('click',()=>{P.ask=false;draw()});
 $('pAskYes').addEventListener('click',finalise);
-$('pCsv').addEventListener('click',()=>save('TDSC salary register '+P.month+'.csv',csv(rows())));
+$('pCsv').addEventListener('click',()=>save('TDSC salary register '+P.month+'.csv',csv(rows().filter(r=>!r.sheet))));
+$('pXls').addEventListener('click',downloadSheet);
+$('pUp').addEventListener('click',()=>$('pUpF').click());
+$('pUpF').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f&&T)readUpload(f)});
+$('pWd').addEventListener('change',async e=>{try{await setWorkDays(num(e.target.value));note('')}catch(err){note('Could not save the working days ('+(err?.code||'error')+').')}e.target.blur();draw();if(P.up)drawUpload()});
 $('pAll').addEventListener('click',()=>{const l=rows().filter(r=>!r.noSalary);save('TDSC payslips '+P.month+'.html',slipFile(l,'TDSC payslips '+mName(P.month)))});
-$('view-salary').addEventListener('submit',e=>{if(e.target.id==='peForm'){e.preventDefault();saveEdit()}});
+$('view-salary').addEventListener('submit',e=>{if(e.target.id==='peForm'){e.preventDefault();saveEdit()}else if(e.target.id==='upForm'){e.preventDefault();saveUpload()}});
 $('view-salary').addEventListener('click',async e=>{
   const t=e.target.closest('button');if(!t||!T)return;
   if(t.id==='peCancel')closeEdit();

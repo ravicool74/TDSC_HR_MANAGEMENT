@@ -119,10 +119,10 @@ function renderStaff(){
   if(!all.length){$('sList').innerHTML=$('form').classList.contains('on')?'':`<div class="empty"><b>Start your staff directory</b><p class="note">Add each person with their role, joining date, phone and monthly salary.</p><button class="btn pri" data-go="staff-add">Add the first person</button></div>`;return}
   const rows=all.filter(s=>(showOff||s.active!==false)&&(!q||[s.name,s.code,s.role,s.department,s.phone].join(' ').toLowerCase().includes(q)));
   const total=act.reduce((a,s)=>a+((s.payType||'monthly')==='monthly'?Number(s.monthlySalary||0):0),0);
-  const payTxt=s=>{const t=s.payType||'monthly';if(t==='monthly')return s.monthlySalary!==''&&s.monthlySalary!=null?money(s.monthlySalary)+' a month':'';return s.payRate!=null&&s.payRate!==''?money(s.payRate)+' '+({daily:'a day',hourly:'an hour',weekly:'a week'}[t]):''};
+  const payTxt=s=>{const t=s.payType||'monthly';if(t==='sheet')return s.sheet?.basic!=null?money(s.sheet.basic)+' basic':'';if(t==='monthly')return s.monthlySalary!==''&&s.monthlySalary!=null?money(s.monthlySalary)+' a month':'';return s.payRate!=null&&s.payRate!==''?money(s.payRate)+' '+({daily:'a day',hourly:'an hour',weekly:'a week'}[t]):''};
   $('sList').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>ID</th><th>Name</th><th>Designation</th><th>Department</th><th>Branch</th><th>Phone</th><th>Joined</th><th style="text-align:end">Pay</th><th></th></tr></thead><tbody>${
     rows.map(s=>`<tr class="${s.active===false?'off':''}"><td>${esc(s.code)}</td><td><b>${esc(s.name)}</b>${s.active===false?' <span class="tag">Inactive</span>':''}<br><small class="note">${esc({admin:'Admin',manager:'Manager',staff:'Staff'}[s.access||'staff'])} · ${s.hasPin&&s.phone?'login ready':'<span class="warn">no login: add mobile and PIN</span>'} · ${s.hasFace?'face registered':'<span class="warn">face not registered</span>'}</small></td><td>${esc(s.role)}</td><td>${esc(s.department)}</td><td>${esc(s.branch)}</td><td>${esc(s.phone)}</td><td>${s.joinDate?esc(parse(s.joinDate).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})):''}</td><td class="num">${esc(payTxt(s))}</td><td><div class="row"><button class="btn" data-edit="${esc(s.id)}">Edit</button><button class="btn" data-cal="${esc(s.id)}">Calendar</button><button class="btn" data-prof="${esc(s.id)}">Documents and reviews</button><button class="btn" data-face="${esc(s.id)}">${s.hasFace?'Face':'Register face'}</button><button class="btn" data-share="${esc(s.id)}">Send login</button></div></td></tr>`).join('')
-  }</tbody></table></div><p class="note">Monthly salaries for working staff: <b>${esc(money(total))}</b>${act.some(s=>(s.payType||'monthly')!=='monthly')?' (daily, hourly and weekly staff are worked out in the Salary tab)':''}</p>`;
+  }</tbody></table></div><p class="note">Monthly salaries for working staff: <b>${esc(money(total))}</b>${act.some(s=>(s.payType||'monthly')!=='monthly')?' (everyone else is worked out in the Salary tab)':''}</p>`;
 }
 function nextCode(){
   let max=0;for(const s of staff.values()){const m=/^TDSC-(\d+)$/i.exec(s.code||'');if(m)max=Math.max(max,+m[1])}
@@ -132,18 +132,19 @@ function openForm(id){
   const s=id?staff.get(id):null;S.edit=id||'new';
   $('fTitle').textContent=s?'Edit '+s.name:'Add staff';
   $('fName').value=s?.name||'';$('fCode').value=s?.code||nextCode();$('fRole').value=s?.role||'';$('fDept').value=s?.department||'';
-  $('fPhone').value=s?.phone||'';$('fJoin').value=s?.joinDate||todayStr();$('fSal').value=s?.monthlySalary??'';$('fActive').checked=s?s.active!==false:true;
+  $('fPhone').value=s?.phone||'';$('fJoin').value=s?s.joinDate||'':todayStr();$('fSal').value=s?.monthlySalary??'';$('fActive').checked=s?s.active!==false:true;
   const X=XX(),br=X?.rules.branches||[],sh=X?[...X.shifts.values()]:[];
   $('fBranch').innerHTML='<option value="">None</option>'+[...new Set([...br,s?.branch].filter(Boolean))].map(b=>`<option${b===s?.branch?' selected':''}>${esc(b)}</option>`).join('');
   $('fShift').innerHTML='<option value="">Default shift</option>'+sh.map(x=>`<option value="${esc(x.id)}"${x.id===s?.shiftId?' selected':''}>${esc(x.name)} (${esc(x.start)} to ${esc(x.end)})</option>`).join('');
-  $('fPayType').value=s?.payType||'monthly';$('fRate').value=s?.payRate??'';$('fPin').value='';$('fPin').placeholder=s?.hasPin?'Set. Fill in only to change it':'';
-  $('fPf').checked=!!s?.pf;$('fEsi').checked=!!s?.esi;$('fPt').checked=!!s?.pt;$('fAccess').value=s?.access||'staff';
+  $('fPayType').value=s?s.payType||'monthly':'sheet';for(const [k,id] of SHF)$(id).value=s?.sheet?.[k]??'';$('fRate').value=s?.payRate??'';$('fPin').value='';$('fPin').placeholder=s?.hasPin?'Set. Fill in only to change it':'';
+  $('fPf').checked=s?!!s.pf:true;$('fEsi').checked=s?!!s.esi:true;$('fPt').checked=!!s?.pt;$('fAccess').value=s?.access||'staff';
   for(const [k,id] of BDF)$(id).value=s?.breakup?.[k]??'';payTypeUI();
   $('fDel').hidden=!s;$('fDelAsk').classList.remove('on');
   $('form').classList.add('on');renderStaff();$('fName').focus();
 }
 const BDF=[['basic','bBasic'],['da','bDa'],['hra','bHra'],['conv','bConv'],['spec','bSpec'],['other','bOther']];
-function payTypeUI(){const t=$('fPayType').value;$('fBd').hidden=t!=='monthly';$('fSalL').hidden=t!=='monthly';$('fRateL').hidden=t==='monthly';$('fRateT').textContent={daily:'Pay per day (₹)',hourly:'Pay per hour (₹)',weekly:'Pay per week (₹)'}[t]||''}
+const SHF=[['basic','fBasic'],['special','fSpecial'],['conv','fConv']];
+function payTypeUI(){const t=$('fPayType').value;for(const [,id] of SHF)$(id).parentElement.hidden=t!=='sheet';$('fPtL').hidden=t==='sheet';$('fBd').hidden=t!=='monthly';$('fSalL').hidden=t!=='monthly';$('fRateL').hidden=t==='monthly'||t==='sheet';$('fRateT').textContent={daily:'Pay per day (₹)',hourly:'Pay per hour (₹)',weekly:'Pay per week (₹)'}[t]||''}
 function closeForm(){S.edit=null;$('form').classList.remove('on');$('form').reset();renderStaff()}
 
 /* ---------- render: calendar ---------- */
@@ -178,7 +179,7 @@ function renderCal(){
     const lab=m?(m.s==='L'?(m.half?'½ ':'')+m.lt:m.s):'';
     cells+=`<button class="day${sun?' sun':''}${XX()?.hol.has(ds)?' hol':''}${ds===today?' today':''}${ds===S.sel?' sel':''}${ds>today?' fut':''}" data-day="${ds}"${m?` data-s="${m.s}"`:''} aria-label="${esc(parse(ds).toDateString())}: ${m?esc(STN[m.s]+(m.s==='L'?' '+m.lt:'')):'not marked'}">${d}${lab?`<i>${esc(lab)}</i>`:''}</button>`;
   }
-  const t=tally(S.emp,month),sal=Number(s.monthlySalary||0);
+  const t=tally(S.emp,month),sal=s.payType==='sheet'?0:Number(s.monthlySalary||0);
   const mname=parse(month+'-01').toLocaleDateString('en-IN',{month:'long',year:'numeric'});
   const est=sal?Math.round(sal/n*t.paid):0;
   const sel=S.sel&&S.sel.startsWith(month)?S.sel:'';
@@ -252,6 +253,7 @@ $('form').addEventListener('submit',async e=>{
   const pin=$('fPin').value.trim();if(pin&&!/^\d{6}$/.test(pin)){banner('The PIN must be 6 digits.');return}
   const rec={...(old||{}),code,name,role:$('fRole').value.trim(),department:$('fDept').value.trim(),phone:$('fPhone').value.trim(),joinDate:$('fJoin').value,monthlySalary:$('fSal').value===''?null:Number($('fSal').value),active:$('fActive').checked,
     payType:$('fPayType').value,payRate:$('fRate').value===''?null:Number($('fRate').value),branch:$('fBranch').value,shiftId:$('fShift').value,pin,pf:$('fPf').checked,esi:$('fEsi').checked,pt:$('fPt').checked,access:$('fAccess').value,
+    sheet:$('fPayType').value==='sheet'?Object.fromEntries(SHF.map(([k,id])=>[k,$(id).value===''?null:Number($(id).value)])):old?.sheet||null,
     breakup:BDF.some(([k,id])=>$(id).value!=='')?Object.fromEntries(BDF.map(([k,id])=>[k,$(id).value===''?0:Number($(id).value)])):null};
   if(rec.access!=='staff'||rec.pin){if(rec.pin&&!String(rec.phone).replace(/\D/g,'')){banner('Add a mobile number so this person can sign in.');return}}
   delete rec.id;
@@ -266,7 +268,7 @@ function start(){
 }
 async function boot(){
   await window.tdscHost.ready;db=window.tdscHost.db;
-  window.tdsc={db,staff,att,S,render,go,markOf,writeMarks,watchMonth,staffList,openForm,statusButtons,staffLoaded:()=>staffLoaded};
+  window.tdsc={db,staff,att,S,render,go,markOf,writeMarks,watchMonth,staffList,nextCode,openForm,statusButtons,staffLoaded:()=>staffLoaded};
   let timer=setTimeout(()=>banner('Staff records cannot be reached yet. Check your connection.'),10000);
   db.collection('staff').onSnapshot(snap=>{
     if(snap.metadata.fromCache&&snap.empty&&!staffLoaded)return; // wait for the real answer
