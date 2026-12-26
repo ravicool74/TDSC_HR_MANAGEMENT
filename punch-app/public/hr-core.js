@@ -23,7 +23,8 @@ const chains={};
 function banner(t){const b=$('banner');b.textContent=t||'';b.style.display=t?'block':'none'}
 
 /* ---------- data ---------- */
-function staffList(all){return [...staff.values()].filter(s=>all||s.active!==false).sort((a,b)=>String(a.code).localeCompare(String(b.code),undefined,{numeric:true}))}
+// People with office-only access (extra admins, the accountant) have no attendance or salary.
+function staffList(all){return [...staff.values()].filter(s=>!s.officeUser&&(all||s.active!==false)).sort((a,b)=>String(a.code).localeCompare(String(b.code),undefined,{numeric:true}))}
 function markOf(date,id){const m=att[date]?.[id];return m&&m.s?m:null}
 
 function watchMonth(month){
@@ -82,7 +83,7 @@ function statusButtons(date,s){
   const lv=`<span class="lv${m?.s==='L'?' on':''}"><select data-lt="${esc(s.id)}" aria-label="Leave type">${LEAVE.map(l=>`<option${m?.lt===l?' selected':''}>${l}</option>`).join('')}</select><label><input type="checkbox" data-half="${esc(s.id)}"${m?.half?' checked':''}> Half</label></span>`;
   const X=XX(),w=m&&X?X.dayWork(s.id,date,m):null;
   const chips=w?[w.lateDay?['warn','Late'+(w.late?' '+dur(w.late):'')]:null,w.earlyDay?['warn','Left '+dur(w.early)+' early']:null,w.ot?['ok','Overtime '+dur(w.ot)]:null,w.worked!=null?['','Worked '+dur(w.worked)]:null].filter(Boolean):[];
-  const ph=[['In',m?.inAt],['Out',m?.outAt]].filter(([,p])=>p).map(([k,p])=>`<span class="chip ok">${k}: ${esc(p.place)}, ${esc(p.distance)} m away, face ${esc(p.match)}%</span>`).join('');
+  const ph=[['In',m?.inAt],['Out',m?.outAt]].filter(([,p])=>p).map(([k,p])=>`<span class="chip ok">${k}: ${esc(XX().proof(p))}</span>`).join('');
   const tm=`<div class="pt"><label>In <input type="time" data-tin="${esc(s.id)}" value="${esc(m?.in||'')}" aria-label="Punch in time"></label><label>Out <input type="time" data-tout="${esc(s.id)}" value="${esc(m?.out||'')}" aria-label="Punch out time"></label>${chips.map(([c,t])=>`<span class="chip ${c}">${esc(t)}</span>`).join('')}${ph}</div>`;
   return `<div class="sts">${btns}${lv}</div>${tm}`;
 }
@@ -121,7 +122,7 @@ function renderStaff(){
   const total=act.reduce((a,s)=>a+((s.payType||'monthly')==='monthly'?Number(s.monthlySalary||0):0),0);
   const payTxt=s=>{const t=s.payType||'monthly';if(t==='sheet')return s.sheet?.basic!=null?money(s.sheet.basic)+' basic':'';if(t==='monthly')return s.monthlySalary!==''&&s.monthlySalary!=null?money(s.monthlySalary)+' a month':'';return s.payRate!=null&&s.payRate!==''?money(s.payRate)+' '+({daily:'a day',hourly:'an hour',weekly:'a week'}[t]):''};
   $('sList').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>ID</th><th>Name</th><th>Designation</th><th>Department</th><th>Branch</th><th>Phone</th><th>Joined</th><th style="text-align:end">Pay</th><th></th></tr></thead><tbody>${
-    rows.map(s=>`<tr class="${s.active===false?'off':''}"><td>${esc(s.code)}</td><td><b>${esc(s.name)}</b>${s.active===false?' <span class="tag">Inactive</span>':''}<br><small class="note">${esc({admin:'Admin',manager:'Manager',staff:'Staff'}[s.access||'staff'])} · ${s.hasPin&&s.phone?'login ready':'<span class="warn">no login: add mobile and PIN</span>'} · ${s.hasFace?'face registered':'<span class="warn">face not registered</span>'}</small></td><td>${esc(s.role)}</td><td>${esc(s.department)}</td><td>${esc(s.branch)}</td><td>${esc(s.phone)}</td><td>${s.joinDate?esc(parse(s.joinDate).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})):''}</td><td class="num">${esc(payTxt(s))}</td><td><div class="row"><button class="btn" data-edit="${esc(s.id)}">Edit</button><button class="btn" data-cal="${esc(s.id)}">Calendar</button><button class="btn" data-prof="${esc(s.id)}">Documents and reviews</button><button class="btn" data-face="${esc(s.id)}">${s.hasFace?'Face':'Register face'}</button><button class="btn" data-share="${esc(s.id)}">Send login</button></div></td></tr>`).join('')
+    rows.map(s=>`<tr class="${s.active===false?'off':''}"><td>${esc(s.code)}</td><td><b>${esc(s.name)}</b>${s.active===false?' <span class="tag">Inactive</span>':''}<br><small class="note">${esc(XX().ROLES[s.access||'staff'])} · ${s.hasPin&&s.phone?'login ready':'<span class="warn">no login: add mobile and PIN</span>'} · ${s.hasFace?'face registered':'<span class="warn">face not registered</span>'}</small></td><td>${esc(s.role)}</td><td>${esc(s.department)}</td><td>${esc(s.branch)}</td><td>${esc(s.phone)}</td><td>${s.joinDate?esc(parse(s.joinDate).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})):''}</td><td class="num">${esc(payTxt(s))}</td><td><div class="row"><button class="btn" data-edit="${esc(s.id)}">Edit</button><button class="btn" data-cal="${esc(s.id)}">Calendar</button><button class="btn" data-prof="${esc(s.id)}">Documents and reviews</button><button class="btn" data-face="${esc(s.id)}">${s.hasFace?'Face':'Register face'}</button><button class="btn" data-share="${esc(s.id)}">Send login</button></div></td></tr>`).join('')
   }</tbody></table></div><p class="note">Monthly salaries for working staff: <b>${esc(money(total))}</b>${act.some(s=>(s.payType||'monthly')!=='monthly')?' (everyone else is worked out in the Salary tab)':''}</p>`;
 }
 function nextCode(){
@@ -145,7 +146,7 @@ function openForm(id){
 }
 const BDF=[['basic','bBasic'],['da','bDa'],['hra','bHra'],['conv','bConv'],['spec','bSpec'],['other','bOther']];
 const INFO=window.tdscSheet.INFO;
-$('fInfo').innerHTML=INFO.map(([k,l])=>`<label>${esc(l)}<input id="i_${k}" maxlength="200"${k==='dob'?' type="date"':''}></label>`).join('');
+$('fInfo').innerHTML=INFO.map(([k,l])=>`<label>${esc(l)}<input id="i_${k}" maxlength="200"${k==='dob'||k==='leaveDate'?' type="date"':''}></label>`).join('');
 const SHF=[['basic','fBasic'],['special','fSpecial'],['conv','fConv']];
 function payTypeUI(){const t=$('fPayType').value;for(const [,id] of SHF)$(id).parentElement.hidden=t!=='sheet';$('fPtL').hidden=t==='sheet';$('fBd').hidden=t!=='monthly';$('fSalL').hidden=t!=='monthly';$('fRateL').hidden=t==='monthly'||t==='sheet';$('fRateT').textContent={daily:'Pay per day (₹)',hourly:'Pay per hour (₹)',weekly:'Pay per week (₹)'}[t]||''}
 function closeForm(){S.edit=null;$('form').classList.remove('on');$('form').reset();renderStaff()}
@@ -157,7 +158,7 @@ function tally(id,month){
   const s=staff.get(id),join=s?.joinDate||'';
   for(let d=1;d<=n;d++){
     const ds=month+'-'+pad(d);if(ds>today||(join&&ds<join))continue;
-    const m=markOf(ds,id),sun=parse(ds).getDay()===0;
+    const m=markOf(ds,id),sun=XX().isWeekOff(id,ds);
     if(!m){sun?t.sunOpen++:t.none++;continue}
     t[m.s]++;
     if(m.s==='L'){const f=m.half?0.5:1;if(PAIDLEAVE.has(m.lt))t.paidL+=f;else t.lwp+=f}
@@ -178,7 +179,7 @@ function renderCal(){
   const lead=(first+6)%7; // Monday first
   let cells=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="dow">${d}</div>`).join('')+'<div></div>'.repeat(lead);
   for(let d=1;d<=n;d++){
-    const ds=month+'-'+pad(d),m=markOf(ds,S.emp),sun=parse(ds).getDay()===0;
+    const ds=month+'-'+pad(d),m=markOf(ds,S.emp),sun=XX().isWeekOff(S.emp,ds);
     const lab=m?(m.s==='L'?(m.half?'½ ':'')+m.lt:m.s):'';
     cells+=`<button class="day${sun?' sun':''}${XX()?.hol.has(ds)?' hol':''}${ds===today?' today':''}${ds===S.sel?' sel':''}${ds>today?' fut':''}" data-day="${ds}"${m?` data-s="${m.s}"`:''} aria-label="${esc(parse(ds).toDateString())}: ${m?esc(STN[m.s]+(m.s==='L'?' '+m.lt:'')):'not marked'}">${d}${lab?`<i>${esc(lab)}</i>`:''}</button>`;
   }
@@ -216,7 +217,7 @@ const shiftDay=n=>{const d=parse(S.date);d.setDate(d.getDate()+n);S.date=ymd(d);
 $('dPrev').onclick=()=>shiftDay(-1);$('dNext').onclick=()=>shiftDay(1);$('dToday').onclick=()=>{S.date=todayStr();render()};
 $('dDate').onchange=e=>{if(e.target.value){S.date=e.target.value;render()}};
 $('dSearch').oninput=renderToday;
-$('dAllP').onclick=()=>{const marks={},hl=XX()?.hol.has(S.date),br=$('dBranch').value;for(const s of staffList(false))if((!br||s.branch===br)&&!markOf(S.date,s.id))marks[s.id]={s:hl?'HL':parse(S.date).getDay()===0?'WO':'P'};if(Object.keys(marks).length)writeMarks(S.date,marks)};
+$('dAllP').onclick=()=>{const marks={},hl=XX()?.hol.has(S.date),br=$('dBranch').value;for(const s of staffList(false))if((!br||s.branch===br)&&!markOf(S.date,s.id))marks[s.id]={s:hl?'HL':XX().isWeekOff(s.id,S.date)?'WO':'P'};if(Object.keys(marks).length)writeMarks(S.date,marks)};
 $('dBranch').onchange=renderToday;$('fPayType').onchange=payTypeUI;
 const shiftMonth=n=>{const d=parse(S.month+'-01');d.setMonth(d.getMonth()+n);S.month=ymd(d).slice(0,7);S.sel='';render()};
 $('cPrev').onclick=()=>shiftMonth(-1);$('cNext').onclick=()=>shiftMonth(1);
@@ -237,7 +238,7 @@ document.addEventListener('change',e=>{
   if('tin' in e.target.dataset||'tout' in e.target.dataset){
     const id=e.target.dataset.tin||e.target.dataset.tout,k='tin' in e.target.dataset?'in':'out',cur=markOf(date,id)||{s:'P'};
     const m={...cur,[k]:e.target.value||null};
-    const X=XX();if(k==='in'&&X&&(m.s==='P'||m.s==='LT')){const w=X.dayWork(id,date,{...m,s:'P'});m.s=w.late>0?'LT':'P'}
+    const X=XX();if(X&&(k==='in'||X.hasAuto(id)))m.s=X.autoStatus(id,date,m);
     writeMarks(date,{[id]:m});
   }
 });
@@ -260,7 +261,7 @@ $('form').addEventListener('submit',async e=>{
     info:Object.fromEntries(INFO.map(([k])=>[k,$('i_'+k).value.trim()]).filter(([,v])=>v)),
     breakup:BDF.some(([k,id])=>$(id).value!=='')?Object.fromEntries(BDF.map(([k,id])=>[k,$(id).value===''?0:Number($(id).value)])):null};
   if(rec.access!=='staff'||rec.pin){if(rec.pin&&!String(rec.phone).replace(/\D/g,'')){banner('Add a mobile number so this person can sign in.');return}}
-  delete rec.id;
+  delete rec.id;XX().logPay(old,rec);
   $('fSave').disabled=true;const ok=await saveStaff(rec,id);$('fSave').disabled=false;
   if(ok){banner('');if(pin&&id)window.tdscHost.newPins.set(id,pin);closeForm()}
 });

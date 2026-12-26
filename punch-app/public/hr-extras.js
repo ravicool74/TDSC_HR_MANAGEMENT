@@ -17,15 +17,41 @@ const addDays=(d,n)=>{const x=parse(d);x.setDate(x.getDate()+n);return ymd(x)};
 const MONTHS=M=>{const [y,m]=M.split('-').map(Number);return new Date(y,m,0).getDate()};
 
 const R0={branches:[],otOn:true,otMult:1.5,otMin:30,fineOn:false,lateGrace:10,lateFree:3,lateFineDay:50,lateFineMin:0,earlyGrace:10,earlyFineDay:50,earlyFineMin:0,
+  earlyFree:0,otWeekOff:0,otHoliday:0,halfLate:0,halfHours:0,fullHours:0,autoPresent:false,lwfEe:0,lwfEr:0,breaks:[],customFields:[],
   holidayPaidDaily:true,pfRate:12,pfEr:12,pfCap:15000,esiRate:0.75,esiEr:3.25,esiLimit:21000,ptAmt:200,ptMin:15000,...window.tdscSheet.RATES};
 const SH0={id:'',name:'General',start:'09:00',end:'18:00',break:60,grace:''};
 const X={notes:new Map(),rules:{...R0},shifts:new Map(),roster:{},hol:new Map(),payments:new Map(),docs:new Map(),reviews:new Map()};
 window.tdscX=X;
-X.shiftOf=(sid,date)=>{const o=X.roster[date]?.[sid],s=window.tdsc?.staff.get(sid);return X.shifts.get(o)||X.shifts.get(s?.shiftId)||[...X.shifts.values()][0]||SH0};
+const person=sid=>window.tdsc?.staff.get(sid);
+/* Weekly off: Sunday, unless the person has their own week. */
+X.isWeekOff=(sid,date)=>{const w=person(sid)?.week,d=parse(date).getDay();return w?w[d]==='off':d===0};
+/* Company rules with this person's own fine and overtime amounts on top. */
+X.rulesFor=sid=>({...X.rules,...person(sid)?.penalty});
+const autoFor=sid=>{const {halfLate,halfHours,fullHours}=X.rules;return {halfLate,halfHours,fullHours,...person(sid)?.auto}};
+X.hasAuto=sid=>{const a=autoFor(sid);return !!(num(a.halfLate)||num(a.halfHours)||num(a.fullHours))};
+/* The status a day gets from its times. Mirrors statusFor in lib/attendance.js. */
+X.autoStatus=(sid,date,m)=>{
+  if(!m.in||!['P','LT','H','A'].includes(m.s))return m.s;
+  const a=autoFor(sid),w=X.dayWork(sid,date,{...m,s:'P'});
+  if(!X.hasAuto(sid)&&!['P','LT'].includes(m.s))return m.s;
+  let s=w.late?'LT':'P';if(w.late&&num(a.halfLate)&&w.late>=num(a.halfLate))s='H';
+  if(w.worked!=null){const h=w.worked/60;if(num(a.halfHours)&&h<num(a.halfHours))s='A';else if(num(a.fullHours)&&h<num(a.fullHours))s='H'}
+  return s;
+};
+X.modesOf=s=>({app:true,face:true,qr:false,gps:true,anywhere:false,...s?.modes});
+X.ROLES={admin:'Admin',branch:'Branch admin',manager:'Attendance and leave manager',marker:'Attendance manager',accountant:'Chartered accountant',staff:'Employee'};
+X.proof=p=>[p.place,p.distance!=null&&p.distance+' m from the office point',p.match!=null&&'face '+p.match+'%'].filter(Boolean).join(', ');
+/* Keeps the old pay when pay changes, so there is a history to look at. */
+const PAYKEYS=['payType','monthlySalary','payRate','sheet','breakup','addPay','addCut'];
+X.logPay=(old,rec)=>{
+  const pick=o=>Object.fromEntries(PAYKEYS.map(k=>[k,o?.[k]??null]));
+  if(old?.name&&JSON.stringify(pick(old))!==JSON.stringify(pick(rec)))rec.payHistory=[...(old.payHistory||[]),{until:todayStr(),...pick(old)}].slice(-40);
+};
+X.shiftOf=(sid,date)=>{const o=X.roster[date]?.[sid],s=person(sid);return X.shifts.get(o)||X.shifts.get(s?.week?.[parse(date).getDay()])||X.shifts.get(s?.shiftId)||[...X.shifts.values()][0]||SH0};
 /* One day's punch maths: late, early, worked and overtime minutes. */
 X.dayWork=(sid,date,m)=>{
-  const R=X.rules,sh=X.shiftOf(sid,date);let st=toMin(sh.start)??540,en=toMin(sh.end)??1080;if(en<=st)en+=1440;
-  const brk=num(sh.break),len=Math.max(0,en-st-brk),g=sh.grace!==''&&sh.grace!=null?num(sh.grace):num(R.lateGrace);
+  const R=X.rulesFor(sid),sh=X.shiftOf(sid,date),own=person(sid)?.penalty?.lateGrace;let st=toMin(sh.start)??540,en=toMin(sh.end)??1080;if(en<=st)en+=1440;
+  const brk=num(sh.break)+(X.rules.breaks||[]).filter(b=>!b.paid&&(!b.shift||b.shift===sh.id)).reduce((a,b)=>a+num(b.min),0),len=Math.max(0,en-st-brk),g=own!=null?num(own):sh.grace!==''&&sh.grace!=null?num(sh.grace):num(R.lateGrace);
   const o={shift:sh,len,late:0,early:0,worked:null,ot:0,lateDay:false,earlyDay:false};
   if(!m)return o;
   let i=toMin(m.in),out=toMin(m.out);
@@ -145,7 +171,7 @@ async function kLeave(){
   const s=T.staff.get(K.sid);if(!s||!db)return;
   const half=$('klHalf').checked,from=$('klFrom').value,to=half?from:($('klTo').value||from);
   if(!from||to<from){K.msg='Check the dates.';K.force=true;drawKiosk();return}
-  let days=0;for(let d=from;d<=to;d=addDays(d,1)){if(parse(d).getDay()!==0&&!X.hol.has(d))days++;if(days>370)break}
+  let days=0;for(let d=from;d<=to;d=addDays(d,1)){if(!X.isWeekOff(s.id,d)&&!X.hol.has(d))days++;if(days>370)break}
   const rec={employeeId:s.id,type:$('klType').value,from,to,half,reason:$('klReason').value.trim(),days:half?0.5:days,status:'pending',appliedOn:todayStr(),via:'kiosk'};
   try{await db.collection('leaveRequests').add(rec);K.step='done';K.msg=`Thanks, ${s.name}. Your leave request is sent and waiting for approval.`}
   catch(e){K.step='done';K.msg='The request could not be sent ('+err(e)+'). Please tell your manager.'}
@@ -258,7 +284,7 @@ function drawPayments(){
   opts($('pyFilter'),'<option value="">Everyone</option>'+T.staffList(true).map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join(''));
   const f=$('pyFilter').value,list=[...X.payments.values()].filter(p=>!f||p.staffId===f).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.createdAt||'').localeCompare(a.createdAt||''));
   $('pyHistT').textContent=f?'Payments to '+(T.staff.get(f)?.name||'former staff'):'All payments';
-  $('pyHist').innerHTML=list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Staff</th><th>What for</th><th style="text-align:end">Amount</th><th>Paid by</th><th>Note</th><th></th></tr></thead><tbody>${list.slice(0,300).map(p=>`<tr><td>${esc(nice(p.date))}</td><td>${esc(T.staff.get(p.staffId)?.name||'Former staff')}</td><td>${p.kind==='advance'?'Advance':'Salary'+(p.month?' for '+esc(mName(p.month)):'')}</td><td class="num">${esc(rs(p.amount))}</td><td>${esc(p.mode)}</td><td>${esc(p.note)}</td><td><button class="btn" type="button" data-pydel="${esc(p.id)}">Delete</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="note">No payments recorded yet.</p>';
+  $('pyHist').innerHTML=list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Staff</th><th>What for</th><th style="text-align:end">Amount</th><th>Paid by</th><th>Note</th><th></th></tr></thead><tbody>${list.slice(0,300).map(p=>`<tr><td>${esc(nice(p.date))}</td><td>${esc(T.staff.get(p.staffId)?.name||'Former staff')}</td><td>${p.kind==='advance'?'Advance':p.kind==='expense'?'Expense claim':'Salary'+(p.month?' for '+esc(mName(p.month)):'')}</td><td class="num">${esc(rs(p.amount))}</td><td>${esc(p.mode)}</td><td>${esc(p.note)}</td><td><button class="btn" type="button" data-pydel="${esc(p.id)}">Delete</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="note">No payments recorded yet.</p>';
 }
 async function savePayment(){
   if(!db)return;
@@ -326,7 +352,7 @@ async function excel(){
   add('PF ESI PT',R.payRows.filter(r=>r.pf||r.esi||r.pt).map(r=>({'Staff ID':r.code,Name:r.name,'PF employee':r.pf||0,'PF employer':r.pfEr||0,'ESI employee':r.esi||0,'ESI employer':r.esiEr||0,'Professional tax':r.pt||0})));
   const lv=[];for(const r of (window.tdscLeave?.reqs.values()||[]))if(r.from<=R.M+'-31'&&r.to>=R.M+'-01')lv.push({Name:T.staff.get(r.employeeId)?.name||'Former staff',Type:r.type,From:r.from,To:r.to,Days:r.days,Status:r.status,Reason:r.reason||''});
   add('Leave',lv);
-  add('Payments',[...X.payments.values()].filter(p=>p.date?.startsWith(R.M)).map(p=>({Date:p.date,Name:T.staff.get(p.staffId)?.name||'Former staff',For:p.kind==='advance'?'Advance':'Salary '+(p.month||''),Amount:p.amount,'Paid by':p.mode,Note:p.note||''})));
+  add('Payments',[...X.payments.values()].filter(p=>p.date?.startsWith(R.M)).map(p=>({Date:p.date,Name:T.staff.get(p.staffId)?.name||'Former staff',For:p.kind==='advance'?'Advance':p.kind==='expense'?'Expense claim':'Salary '+(p.month||''),Amount:p.amount,'Paid by':p.mode,Note:p.note||''})));
   const out=XL.write(wb,{bookType:'xlsx',type:'array'});
   try{await dl.save({filename:`TDSC report ${R.M}${R.br?' '+R.br:''}.xlsx`,data:new Blob([out])});say('rpMsg','')}catch(e){if(e?.code!=='declined')say('rpMsg','Could not save the report ('+err(e)+').')}
   $('rpXlsx').disabled=false;$('rpXlsx').textContent='Download Excel report';
@@ -338,7 +364,7 @@ $('rpBranch').addEventListener('change',drawReports);$('rpXlsx').addEventListene
 
 /* ================= Settings ================= */
 let stDirty=false,stBr=null;const STRS=['coName','coAddr','coGstin'];
-const NUMS=['otMult','otMin','lateGrace','lateFree','lateFineDay','lateFineMin','earlyGrace','earlyFineDay','earlyFineMin','pfRate','pfEr','pfCap','esiRate','esiEr','esiLimit','ptAmt','ptMin','shDa','shHra','shEpf','shEsi','shAdm'],BOOLS=['otOn','fineOn','holidayPaidDaily'];
+const NUMS=['otMult','otMin','lateGrace','lateFree','lateFineDay','lateFineMin','earlyGrace','earlyFineDay','earlyFineMin','earlyFree','otWeekOff','otHoliday','halfLate','halfHours','fullHours','lwfEe','lwfEr','pfRate','pfEr','pfCap','esiRate','esiEr','esiLimit','ptAmt','ptMin','shDa','shHra','shEpf','shEsi','shAdm'],BOOLS=['otOn','fineOn','autoPresent','holidayPaidDaily'];
 function fillSettings(){
   const R=X.rules;for(const k of STRS)$('st_'+k).value=R[k]||'';for(const k of NUMS)$('st_'+k).value=R[k];for(const k of BOOLS)$('st_'+k).checked=!!R[k];stBr=[...R.branches];drawBranches();
 }
@@ -432,10 +458,10 @@ document.addEventListener('click',async e=>{
 });
 
 /* ================= Home and staff page ================= */
-const ICON={req:'<path d="M9 4h6l1 2h3v15H5V6h3z"/><path d="M9 12l2 2 4-4"/>',kiosk:'<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 17h4"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',sal:'<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',pay:'<path d="M4 7h16v10H4z"/><path d="M4 11h16"/>',rep:'<path d="M5 20V10M12 20V4M19 20v-7"/>',shift:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',staff:'<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14c2 .8 3 3 3 6"/>',home:'<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/>',att:'<path d="M9 11l2 2 4-4"/><rect x="4" y="4" width="16" height="16" rx="3"/>',set:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'};
+const ICON={news:'<path d="M4 10v4h3l8 5V5l-8 5z"/><path d="M18.5 9a4 4 0 010 6"/>',visit:'<path d="M12 21s7-6.5 7-11.5a7 7 0 10-14 0C5 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',req:'<path d="M9 4h6l1 2h3v15H5V6h3z"/><path d="M9 12l2 2 4-4"/>',kiosk:'<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 17h4"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',sal:'<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',pay:'<path d="M4 7h16v10H4z"/><path d="M4 11h16"/>',rep:'<path d="M5 20V10M12 20V4M19 20v-7"/>',shift:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',staff:'<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14c2 .8 3 3 3 6"/>',home:'<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/>',att:'<path d="M9 11l2 2 4-4"/><rect x="4" y="4" width="16" height="16" rx="3"/>',set:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'};
 const svg=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 const AVC=['#00a86b','#d6457b','#3b82f6','#8b6cf0','#e07b22','#0f8a8a'];
-const avatar=s=>{let h=0;for(const ch of String(s.name||'?'))h=(h*31+ch.charCodeAt(0))>>>0;const ini=String(s.name||'?').trim().split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();return `<span class="av" style="background:${AVC[h%AVC.length]}" aria-hidden="true">${esc(ini)}</span>`};
+const avatar=s=>{let h=0;for(const ch of String(s.name||'?'))h=(h*31+ch.charCodeAt(0))>>>0;const ini=String(s.name||'?').trim().split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();if(s.photo)return `<img class="av" src="/_blob/${esc(s.photo)}" alt="">`;return `<span class="av" style="background:${AVC[h%AVC.length]}" aria-hidden="true">${esc(ini)}</span>`};
 const HM={filter:''};
 const Pn={sid:null,tab:'att',month:todayStr().slice(0,7),list:false,ask:false};
 function todayState(sid){const m=T.markOf(todayStr(),sid);
@@ -450,7 +476,7 @@ function drawHome(){
   $('hCounts').innerHTML=[['in','i','In',cin],['out','o','Out',cout],['none','n','Not punched in',cno]].map(([f,c,t,v])=>`<button type="button" class="${c}" data-hf="${f}" aria-pressed="${HM.filter===f}"><span>${t}</span><b>${v}</b></button>`).join('');
   $('hTotal').textContent=`Total staff · ${list.length}`;
   const reqs=[...(window.tdscLeave?.reqs.values()||[])].filter(r=>r.status==='pending'&&(!br||T.staff.get(r.employeeId)?.branch===br)).sort((a,b)=>a.from.localeCompare(b.from));
-  $('hActs').innerHTML=[['leave','req','Requests',reqs.length],['checkin','kiosk','Check-in'],['punches','att','Punch log'],['calendar','cal','Calendar'],['salary','sal','Salary'],['payments','pay','Payments'],['reports','rep','Reports'],['shifts','shift','Shifts'],['staff','staff','Staff list']]
+  $('hActs').innerHTML=[['leave','req','Requests',reqs.length],['checkin','kiosk','Check-in'],['punches','att','Punch log'],['calendar','cal','Calendar'],['salary','sal','Salary'],['payments','pay','Payments'],['reports','rep','Reports'],['shifts','shift','Shifts'],['staff','staff','Staff list'],['news','news','Announcements'],['expenses','pay','Expenses'],['visits','visit','Client visits'],['users','staff','Permissions']]
     .map(([v,i,t,n])=>`<button type="button" data-goto="${v}">${svg(i)}${esc(t)}${n?`<i>${n}</i>`:''}</button>`).join('');
   $('hReq').innerHTML=reqs.length?`<div class="hm-req"><h3>New requests</h3>${reqs.slice(0,5).map(r=>{const s=T.staff.get(r.employeeId)||{name:'Former staff'};
     const dt=r.half?nice(r.from)+', half day':r.from===r.to?nice(r.from):nice(r.from).replace(/ \d{4}$/,'')+' to '+nice(r.to);
@@ -478,8 +504,10 @@ function drawPerson(){
   $('psAv').outerHTML=avatar(s).replace('class="av"','class="av" id="psAv"');
   $('psName').textContent=s.name;$('psSub').textContent=[s.code,s.role,s.branch].filter(Boolean).join(' · ');
   for(const b of document.querySelectorAll('[data-pstab]'))b.setAttribute('aria-selected',b.dataset.pstab===Pn.tab);
-  $('psMonth').value=M;$('view-person').querySelector('.ps-for').hidden=Pn.tab==='notes';
+  $('psMonth').value=M;$('view-person').querySelector('.ps-for').hidden=Pn.tab==='notes'||Pn.tab==='det';
+  if(X.auth.role==='staff'&&s.viewAtt===false&&Pn.tab==='att'){$('psBody').innerHTML='<p class="note">Your admin has turned off viewing past attendance. Your payslips are in the Salary tab.</p>';return}
   const body=$('psBody');
+  if(Pn.tab==='det'){X.drawDetails(s,body);return}
   if(Pn.tab==='att'){
     const c=monthStats(s,M),um=unmarkedDays(s,M),n=MONTHS(M),today=todayStr();
     const tiles=[['Present',c.P,'--cP'],['Absent',c.A,'--cA'],['Half day',c.H,'--H'],['Paid leave',c.PL,'--cLt'],['Week off',c.WO,'--cWO'],['Late',c.late,'--LT'],['Holiday',c.HL,'--cHL'],['Unpaid leave',c.LWP,'--cA']].filter((t,i)=>i<6||t[1]);
@@ -510,7 +538,7 @@ function drawPerson(){
     body.innerHTML=`<div class="ps-acts">${fin?'':`<button class="btn" type="button" id="psExtra">Add bonus, advance or deduction</button>`}<button class="btn pri" type="button" id="psSlip">Download payslip</button><button class="btn" type="button" data-goto="salary">Open Salary tab</button><button class="btn" type="button" id="psPay">Record payment</button></div>
       ${r.noSalary?'<p class="warn">No pay is set for this person yet. Press Edit to add it.</p>':''}
       ${pay.slipBody(r)}
-      <h3>Payments</h3>${paid.length?paid.slice(0,20).map(p=>`<div class="note-it"><b>${esc(rs(p.amount))}</b> ${p.kind==='advance'?'advance':'salary'+(p.month?' for '+esc(mName(p.month)):'')}<span>${esc(nice(p.date))} · ${esc(p.mode)}${p.note?' · '+esc(p.note):''}</span></div>`).join(''):'<p class="note">No payments recorded yet.</p>'}`;
+      <h3>Payments</h3>${paid.length?paid.slice(0,20).map(p=>`<div class="note-it"><b>${esc(rs(p.amount))}</b> ${p.kind==='advance'?'advance':p.kind==='expense'?'expense claim':'salary'+(p.month?' for '+esc(mName(p.month)):'')}<span>${esc(nice(p.date))} · ${esc(p.mode)}${p.note?' · '+esc(p.note):''}</span></div>`).join(''):'<p class="note">No payments recorded yet.</p>'}`;
   }else{
     const notes=[...X.notes.values()].filter(x=>x.staffId===s.id).sort((a,b)=>(b.at||'').localeCompare(a.at||''));
     if(!$('psNoteF')||!$('psNoteT').value){
@@ -549,7 +577,7 @@ $('view-person').addEventListener('click',async e=>{const b=e.target.closest('bu
   else if(b.id==='psList'){Pn.list=!Pn.list;drawPerson()}
   else if(b.id==='psAll'){Pn.ask=true;drawPerson()}
   else if(b.id==='psAllNo'){Pn.ask=false;drawPerson()}
-  else if(b.id==='psAllYes'){Pn.ask=false;for(const d of unmarkedDays(s,Pn.month))T.writeMarks(d,{[s.id]:{s:X.hol.has(d)?'HL':parse(d).getDay()===0?'WO':'P'}});drawPerson()}
+  else if(b.id==='psAllYes'){Pn.ask=false;for(const d of unmarkedDays(s,Pn.month))T.writeMarks(d,{[s.id]:{s:X.hol.has(d)?'HL':X.isWeekOff(s.id,d)?'WO':'P'}});drawPerson()}
   else if(b.id==='psXlsx')personXlsx();
   else if(b.id==='psPdf'){b.disabled=true;b.textContent='Preparing…';try{await X.attendancePdf([s],Pn.month,`${s.name} ${Pn.month} attendance report.pdf`);say('psMsg','')}catch(er){if(er?.code!=='declined')say('psMsg',er?.code?'Could not save the report ('+er.code+').':'The PDF maker could not load. Check your connection and try again.')}b.disabled=false;b.textContent='Download report (PDF)'}
   else if(b.id==='psExtra'){const P=window.tdscPay;P.P.month=Pn.month;T.go('salary');P.openEdit(Pn.sid);$('pEdit').scrollIntoView({block:'start'})}
@@ -574,7 +602,7 @@ const hhmm=m=>m?pad(Math.floor(m/60))+':'+pad(Math.round(m%60)):'-';
 const hm2=m=>pad(Math.floor(m/60))+'h '+pad(Math.round(m%60))+'m';
 function attRows(s,M){
   const n=MONTHS(M),today=todayStr(),last=M===today.slice(0,7)?+today.slice(8):n,days=[];
-  for(let d=1;d<=last;d++){const ds=M+'-'+pad(d);if(ds>today)break;const m=T.markOf(ds,s.id),w=X.dayWork(s.id,ds,m),sun=parse(ds).getDay()===0,hl=X.hol.has(ds);
+  for(let d=1;d<=last;d++){const ds=M+'-'+pad(d);if(ds>today)break;const m=T.markOf(ds,s.id),w=X.dayWork(s.id,ds,m),sun=X.isWeekOff(s.id,ds),hl=X.hol.has(ds);
     let st='-';if(m){st={P:'P',LT:'P',A:'A',H:'HD',WO:'WO',HL:'PH'}[m.s]||'';if(m.s==='L')st=m.lt==='LWP'?(m.half?'HD/UPL':'UPL'):(m.half?'HD/PL':'PL')}
     days.push({ds,d,day:sun?'WO':hl?'PH':parse(ds).toLocaleDateString('en-IN',{weekday:'short'}),st,m,w,sun,hl})}
   return days;
@@ -629,7 +657,7 @@ $('rpPdf').addEventListener('click',async()=>{const b=$('rpPdf');b.disabled=true
   b.disabled=false;b.textContent='Staff attendance reports (PDF)'});
 /* ================= Roles and sign-in ================= */
 const AUTH={role:null,sid:null,known:false};
-const ALLOWED={manager:['home','today','calendar','leave','checkin','punches','person','login'],staff:['me','person','login']};
+const ALLOWED={manager:['home','today','calendar','leave','checkin','punches','person','login','news','visits'],branch:['home','today','calendar','leave','checkin','punches','person','login','news','visits'],marker:['home','today','calendar','checkin','punches','person','login','news'],accountant:['reports','salary','payments','expenses','login'],staff:['me','person','login']};
 const digits=p=>String(p||'').replace(/\D/g,'').slice(-10);
 /* The server decides who is signed in and what they may see. This only picks the screens. */
 window.tdscHost.ready.then(me=>{AUTH.role=me.role;AUTH.sid=me.id==='@admin'?null:me.id;AUTH.name=me.name;AUTH.known=true;redraw()});
@@ -637,19 +665,19 @@ const can=v=>AUTH.role==='admin'||(ALLOWED[AUTH.role]||[]).includes(v);
 X.auth=AUTH;X.can=can;
 let roleCssFor='';
 function applyRole(){
-  document.body.classList.remove('role-admin','role-manager','role-staff','role-none');
+  document.body.classList.remove('role-admin','role-manager','role-branch','role-marker','role-accountant','role-staff','role-none');
   document.body.classList.add('role-'+(AUTH.role||'none'));
   if(roleCssFor!==AUTH.role){roleCssFor=AUTH.role;let st=$('roleCss');if(!st){st=document.createElement('style');st.id='roleCss';document.head.appendChild(st)}
-    const all=['home','today','calendar','staff','leave','salary','checkin','punches','shifts','payments','reports','settings','me'];
+    const all=['home','today','calendar','staff','leave','salary','checkin','punches','shifts','payments','reports','settings','expenses','visits','news','users','me'];
     st.textContent=all.filter(v=>!can(v)||(v==='me'&&AUTH.role!=='staff')).map(v=>`#nav [data-view=${v}],#bnav [data-view=${v}],[data-goto=${v}]`).join(',')+(AUTH.role&&AUTH.role!=='admin'?'{display:none!important}':'{}')}
   let w=$('whoBar');if(!w){w=document.createElement('div');w.id='whoBar';w.className='who-bar';document.querySelector('header .wrap').appendChild(w)}
-  w.innerHTML=AUTH.role?`<span>${esc(AUTH.name)}${AUTH.name==='Admin'?'':' · '+esc({admin:'Admin',manager:'Manager',staff:'Staff'}[AUTH.role])}</span><button class="btn" type="button" id="lgOut">Sign out</button>`:'';
+  w.innerHTML=AUTH.role?`<span>${esc(AUTH.name)}${AUTH.name==='Admin'?'':' · '+esc(X.ROLES[AUTH.role])}</span><button class="btn" type="button" id="lgOut">Sign out</button>`:'';
 }
 function gate(v){
   if(!AUTH.known)return false;
   applyRole();
   if(!AUTH.role){if(v!=='login'){T.go('login');return false}return true}
-  if(v==='login'||!can(v)||(v==='me'&&AUTH.role!=='staff')){T.go(AUTH.role==='staff'?'me':'home');return false}
+  if(v==='login'||!can(v)||(v==='me'&&AUTH.role!=='staff')){T.go({staff:'me',accountant:'reports'}[AUTH.role]||'home');return false}
   if(AUTH.role==='staff'&&v==='person'&&Pn.sid!==AUTH.sid){Pn.sid=AUTH.sid}
   return true;
 }
@@ -668,8 +696,8 @@ function drawMe(){
   const date=openShiftDate(s.id),m=T.markOf(date,s.id),sh=X.shiftOf(s.id,date),w=X.dayWork(s.id,date,m);
   $('meBody').innerHTML=`<div class="me-card"><div><b class="mebig">Hello, ${esc(s.name.split(' ')[0])}</b><div>${esc(new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'}))} · Shift ${esc(sh.name)}, ${esc(sh.start)} to ${esc(sh.end)}</div></div>
     <div>${m?.in?`Punched in at <b>${esc(m.in)}</b>${w.lateDay?` <span class="chip warn">Late ${esc(dur(w.late))}</span>`:''}`:'You have not punched in yet.'}${m?.out?`<br>Punched out at <b>${esc(m.out)}</b>, worked ${esc(dur(w.worked))}`:''}</div>
-    ${m?.inAt?`<div>${esc(m.inAt.place)}, ${esc(m.inAt.distance)} m from the office point, face match ${esc(m.inAt.match)}%</div>`:''}
-    ${s.hasFace?'':'<div class="warn">Your face is not registered yet. Ask your admin to register it before you punch in.</div>'}
+    ${m?.inAt?`<div>${esc(X.proof(m.inAt))}</div>`:''}
+    ${s.hasFace||!X.modesOf(s).face?'':'<div class="warn">Your face is not registered yet. Ask your admin to register it before you punch in.</div>'}
     ${!m?.in?`<button class="btn em kbig" type="button" data-mepunch="in">Punch in</button>`:''}${m?.in&&!m.out?`<button class="btn pri kbig" type="button" data-mepunch="out">Punch out</button>`:''}
     <button class="btn" type="button" data-person="${esc(s.id)}">My attendance and payslips ›</button></div>`;
   if(!$('mlFrom').value){$('mlFrom').value=todayStr();$('mlTo').value=todayStr()}
@@ -682,7 +710,7 @@ $('view-me').addEventListener('click',e=>{const b=e.target.closest('button');if(
 });
 $('meLv').addEventListener('submit',async e=>{e.preventDefault();const s=T.staff.get(AUTH.sid);if(!s||!db)return;
   const half=$('mlHalf').checked,from=$('mlFrom').value,to=half?from:($('mlTo').value||from);if(!from||to<from){say('meMsg','Check the dates.');return}
-  let days=0;for(let d=from;d<=to;d=addDays(d,1)){if(parse(d).getDay()!==0&&!X.hol.has(d))days++;if(days>370)break}
+  let days=0;for(let d=from;d<=to;d=addDays(d,1)){if(!X.isWeekOff(s.id,d)&&!X.hol.has(d))days++;if(days>370)break}
   try{await db.collection('leaveRequests').add({employeeId:s.id,type:$('mlType').value,from,to,half,reason:$('mlReason').value.trim(),days:half?.5:days,status:'pending',appliedOn:todayStr(),via:'app'});say('meMsg','Leave request sent. It is waiting for approval.');$('mlReason').value=''}
   catch(er){say('meMsg','Could not send the request ('+err(er)+').')}});
 
@@ -700,6 +728,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-shar
 });
 document.addEventListener('click',async e=>{const b=e.target.closest('#shCopy,[data-shareclose]');if(!b)return;
   if(b.id==='shCopy'){try{await navigator.clipboard.writeText($('shTxt').value);b.textContent='Copied'}catch(er){$('shTxt').select();b.textContent='Select and copy'}}else $('sProf').innerHTML=''});
+
+/* What the screens in hr-more.js share with these. */
+X.ui={say,opts,brSel,staffIn,avatar,digits,pdfLib,logoData,monthStats,attRows,hm2,openPerson,watchRoster,redraw,report,Pn,RP};
 
 /* ================= routing ================= */
 addEventListener('tdsc:render',e=>{

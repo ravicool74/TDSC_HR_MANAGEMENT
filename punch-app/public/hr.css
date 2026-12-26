@@ -217,7 +217,7 @@ textarea{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border
 .ps-nm{flex:1}
 .ps-nm b{display:block;font-size:20px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ps-nm span{font-size:14px;opacity:.8}
-.ps-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px}
+.ps-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin-top:10px}
 .ps-tabs button{background:transparent;border:0;color:inherit;opacity:.65;font-weight:800;font-size:16px;letter-spacing:.02em;min-height:50px;border-bottom:4px solid transparent}
 .ps-tabs button[aria-selected=true]{opacity:1;border-bottom-color:var(--em)}
 .ps-for{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--pink);color:var(--pinkInk);padding:10px 14px;margin-bottom:14px;border-radius:0 0 14px 14px;font-weight:700}
@@ -264,7 +264,7 @@ textarea{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border
 .me-card .kbig.pri{background:var(--bg);color:var(--ink);border-color:var(--bg)}
 .me-card img{width:96px;height:96px;object-fit:cover;border-radius:12px}
 body.role-staff #psEdit,body.role-staff .ps-back,body.role-staff [data-pstab=notes],body.role-staff #psAll,body.role-staff #psDay,body.role-staff .ps-acts [data-goto],body.role-staff #psExtra,body.role-staff #psPay,body.role-staff .fab{display:none!important}
-body.role-manager #psEdit,body.role-manager [data-pstab=sal],body.role-manager .fab,body.role-manager [data-lvtab=set]{display:none!important}
+:is(body.role-manager,body.role-branch,body.role-marker) #psEdit,:is(body.role-manager,body.role-branch,body.role-marker) [data-pstab=sal],:is(body.role-manager,body.role-branch,body.role-marker) .fab,body.role-manager [data-lvtab=set],body.role-branch [data-lvtab=set],body.role-branch #lbCarry,body.role-manager #lbCarry,body.role-marker [data-pstab=notes]{display:none!important}
 body.role-none header nav,body.role-none #bnav{display:none!important}
 .bd-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;grid-column:1/-1;border-top:1px dashed var(--line);padding-top:10px}
 .bd-row>p{grid-column:1/-1;margin:0}
@@ -304,3 +304,27 @@ body.kiosk .fab{display:none}
 .wdl{display:flex;align-items:center;gap:8px}
 #pSum b{font-size:25px}
 a.btn.dl{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
+
+/* staff details, settings menu, report list */
+img.av{object-fit:cover}
+.dt{border:1.5px solid var(--line);border-radius:12px;margin-bottom:10px;background:var(--card)}
+.dt summary{cursor:pointer;min-height:52px;padding:14px 16px;font-weight:700}
+.dt>[data-dtform]{padding:0 0 16px}
+.dt .chk{min-height:44px}
+.dt-hd{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-bottom:14px}
+.dt-hd .av{width:84px;height:84px;font-size:32px}
+.dt-hd b{display:block;font-size:22px}
+.dt-hd label.btn{display:inline-flex;align-items:center;color:var(--ink);font-size:16px}
+.dt-msg{font-weight:600}
+.dt-msg:empty{display:none}
+.dt>:not(summary){margin-inline:16px}
+.dt>form.box{padding:16px}
+.setmenu{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:20px}
+.setmenu button{min-height:52px;padding:8px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--field);font-weight:600;text-align:start}
+.rl{font-size:14px;margin-top:12px}
+.rl th,.rl td{white-space:nowrap}
+.news p{white-space:pre-wrap;overflow-wrap:anywhere}
+#moreSettings form.row{margin-top:12px}
+/* An accountant looks and does not touch. */
+body.role-accountant :is(#pUp,#pFin,#pyForm,[data-extra],[data-reopen],[data-pypay],[data-pydel]){display:none!important}
+body.role-accountant #pWd{pointer-events:none}

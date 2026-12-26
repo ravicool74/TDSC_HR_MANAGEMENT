@@ -32,7 +32,7 @@ function advBefore(sid,M){
   return r2(Math.max(0,b));
 }
 /* Working days in a month: typed in, or the days that are neither a Sunday nor a holiday. */
-const isOff=(ds,hol)=>new Date(ds+'T00:00').getDay()===0||hol.has(ds);
+const isOff=(ds,hol,s)=>window.tdscX.isWeekOff(s?.id,ds)||hol.has(ds);
 function holidays(M){
   const out=new Set();
   for(const d of window.tdscX.hol.keys())if(d.startsWith(M))out.add(d);
@@ -40,15 +40,16 @@ function holidays(M){
   return out;
 }
 const daysIn=M=>{const [y,m]=M.split('-').map(Number);return new Date(y,m,0).getDate()};
-function autoWorkDays(M){const hol=holidays(M);let w=0;for(let d=1;d<=daysIn(M);d++)if(!isOff(M+'-'+pad(d),hol))w++;return w}
-const workDays=M=>num(P.wd[M])||autoWorkDays(M);
+function autoWorkDays(M,s){const hol=holidays(M);let w=0;for(let d=1;d<=daysIn(M);d++)if(!isOff(M+'-'+pad(d),hol,s))w++;return w}
+const workDays=(M,s)=>num(P.wd[M])||autoWorkDays(M,s);
+const notEmployed=(s,ds)=>(s.joinDate&&ds<s.joinDate)||(s.info?.leaveDate&&ds>s.info.leaveDate);
 /* The month's day counts for the salary sheet. Unmarked Sundays and holidays count as off. */
 function sheetDays(s,M){
   const c={P:0,A:0,H:0,PL:0,UL:0,WO:0,HL:0},hol=holidays(M);let none=0,pre=0;
   for(let d=1;d<=daysIn(M);d++){
-    const ds=M+'-'+pad(d);if(s.joinDate&&ds<s.joinDate){pre++;continue}
+    const ds=M+'-'+pad(d);if(notEmployed(s,ds)){pre++;continue}
     const k=T.markOf(ds,s.id);
-    if(!k){if(hol.has(ds))c.HL++;else if(isOff(ds,hol))c.WO++;else none++}
+    if(!k){if(hol.has(ds))c.HL++;else if(isOff(ds,hol,s))c.WO++;else none++}
     else if(k.s==='LT')c.P++;
     else if(k.s==='L'){const f=k.half?.5:1;c[k.lt==='LWP'?'UL':'PL']+=f;if(k.half)c.P+=.5}
     else c[k.s]++;
@@ -57,7 +58,7 @@ function sheetDays(s,M){
 }
 /* Staff paid by the office's salary sheet. The formulas are in hr-paysheet.js. */
 function calcSheet(s,M){
-  const x=P.extras.get(key(s.id,M))||{},B=s.sheet||{},R=window.tdscX.rules,auto=sheetDays(s,M),wd=workDays(M);
+  const x=P.extras.get(key(s.id,M))||{},B=s.sheet||{},R=window.tdscX.rules,auto=sheetDays(s,M),wd=workDays(M,s);
   const days=Object.fromEntries(Object.entries(auto.c).map(([k,v])=>[k,x.att?.[k]??v])),none=x.att?.P!=null?0:auto.none;
   const pay={basic:x.basic??B.basic,special:x.special??B.special,conv:x.conv??B.conv,incentive:x.bonus,arrear:x.arrear,advPaid:x.advPaid,deposit:x.deposit,instalment:x.instalment};
   const run=recover=>window.tdscSheet.calc({days,pay:{...pay,recover},wd,rates:R,epfCut:s.pf,esiCut:s.esi});
@@ -78,13 +79,13 @@ function calcSheet(s,M){
    Present, late, paid leave (CL/SL/PL), weekly off and unmarked days are paid. */
 function calc(s,M){
   if(s.payType==='sheet')return calcSheet(s,M);
-  const X=window.tdscX,R=X.rules,pt=s.payType||'monthly';
+  const X=window.tdscX,R=X.rulesFor(s.id),pt=s.payType||'monthly';
   const [y,m]=M.split('-').map(Number),n=new Date(y,m,0).getDate();
   const c={P:0,LT:0,H:0,A:0,paidLeave:0,LWP:0,WO:0,HL:0,none:0,pre:0};let lop=0;
-  let lateDays=0,lateMin=0,earlyDays=0,earlyMin=0,otMin=0,hours=0,work=0,lenSum=0,lenN=0;
+  let lateDays=0,lateMin=0,earlyDays=0,earlyMin=0,otMin=0,hours=0,work=0,lenSum=0,lenN=0,extraDays=0,extraTimes=0;
   for(let d=1;d<=n;d++){
     const ds=M+'-'+pad(d);
-    if(s.joinDate&&ds<s.joinDate){c.pre++;lop+=1;continue}
+    if(notEmployed(s,ds)){c.pre++;lop+=1;continue}
     const k=T.markOf(ds,s.id),w=X.dayWork(s.id,ds,k);lenSum+=w.len;lenN++;
     const fullH=w.len/60;
     if(!k){c.none++;continue}
@@ -92,7 +93,8 @@ function calc(s,M){
     else if(k.s==='H'){c.H++;lop+=.5;work+=.5;hours+=w.worked!=null?w.worked/60:fullH/2}
     else if(k.s==='L'){const f=k.half?.5:1;if(k.lt==='LWP'){c.LWP+=f;lop+=f}else{c.paidLeave+=f;work+=f;hours+=fullH*f}
       if(k.half){work+=.5;hours+=w.worked!=null?w.worked/60:fullH/2}}
-    else if(k.s==='P'||k.s==='LT'){c[k.s]++;work+=1;hours+=w.worked!=null?w.worked/60:fullH;otMin+=w.ot}
+    else if(k.s==='P'||k.s==='LT'){c[k.s]++;work+=1;hours+=w.worked!=null?w.worked/60:fullH;otMin+=w.ot;
+      const more=X.hol.has(ds)?num(R.otHoliday):X.isWeekOff(s.id,ds)?num(R.otWeekOff):0;if(more){extraDays++;extraTimes+=more}}
     else if(k.s==='WO')c.WO++;
     else if(k.s==='HL'){c.HL++;if(R.holidayPaidDaily){work+=1;hours+=fullH}}
     if(w.lateDay&&k.s!=='L'){lateDays++;lateMin+=w.late}
@@ -105,9 +107,11 @@ function calc(s,M){
   else{fullMonth=pt==='weekly'?Math.round(num(s.payRate)*n/7):num(s.monthlySalary);rate=fullMonth/n;gross=fullMonth;lopAmount=Math.min(gross,Math.round(lop*rate));hourRate=rate/shiftH}
   const otPay=R.otOn?Math.round(otMin/60*hourRate*num(R.otMult)):0;
   const lateFine=R.fineOn?Math.round(Math.max(0,lateDays-num(R.lateFree))*num(R.lateFineDay)+lateMin*num(R.lateFineMin)):0;
-  const earlyFine=R.fineOn?Math.round(earlyDays*num(R.earlyFineDay)+earlyMin*num(R.earlyFineMin)):0;
+  const earlyFine=R.fineOn?Math.round(Math.max(0,earlyDays-num(R.earlyFree))*num(R.earlyFineDay)+earlyMin*num(R.earlyFineMin)):0;
   const x=P.extras.get(key(s.id,M))||{};
   const bonus=num(x.bonus),other=num(x.otherDeduction),given=num(x.advance),before=advBefore(s.id,M),due=r2(before+given);
+  const extraPay=Math.round(extraTimes*(pt==='hourly'?rate*shiftH:pt==='daily'?rate:fullMonth/n)),sumOf=a=>(a||[]).reduce((t,i)=>t+num(i.amount),0);
+  const addPay=s.addPay||[],addCut=s.addCut||[],lwf=s.lwf?num(R.lwfEe):0,lwfEr=s.lwf?num(R.lwfEr):0;
   const earnedGross=Math.max(0,gross-lopAmount+otPay);
   let bk=null,pfWage=earnedGross;const B=s.breakup;
   if(B&&pt==='monthly'){const L=[['Basic',B.basic],['Dearness allowance (DA)',B.da],['House rent allowance (HRA)',B.hra],['Conveyance',B.conv],['Special allowance',B.spec],['Other allowance',B.other]].filter(x=>num(x[1])>0).map(x=>[x[0],num(x[1])]);
@@ -117,14 +121,14 @@ function calc(s,M){
   const esiOk=!!s.esi&&fullMonth<=num(R.esiLimit);
   const esi=esiOk?Math.ceil(earnedGross*num(R.esiRate)/100):0,esiEr=esiOk?Math.ceil(earnedGross*num(R.esiEr)/100):0;
   const ptax=s.pt&&earnedGross>=num(R.ptMin)?num(R.ptAmt):0;
-  const earned=Math.max(0,earnedGross+bonus-other-lateFine-earlyFine-pf-esi-ptax);
+  const earned=Math.max(0,earnedGross+extraPay+sumOf(addPay)+bonus-sumOf(addCut)-lwf-other-lateFine-earlyFine-pf-esi-ptax);
   let rec=(x.recover===null||x.recover===undefined||x.recover==='')?due:Math.min(due,num(x.recover));
   rec=r2(Math.min(rec,earned));
   const noSalary=pt==='monthly'?(s.monthlySalary==null||s.monthlySalary===''):(s.payRate==null||s.payRate==='');
   return {staffId:s.id,code:s.code||'',name:s.name||'',role:s.role||'',department:s.department||'',branch:s.branch||'',joinDate:s.joinDate||'',
     month:M,days:n,counts:c,lopDays:lop,paidDays:n-lop,dayRate:r2(rate),gross,lopAmount,bonus,bonusNote:x.bonusNote||'',
     payType:pt,payRate:num(s.payRate),workDays:work,hours:r2(hours),otMin:Math.round(otMin),otPay,lateDays,lateMin:Math.round(lateMin),lateFine,earlyDays,earlyMin:Math.round(earlyMin),earlyFine,
-    pf,pfEr,esi,esiEr,pt:ptax,breakup:bk,
+    pf,pfEr,pfWage:s.pf?Math.round(pfBase):0,esi,esiEr,pt:ptax,lwf,lwfEr,breakup:bk,extraDays,extraPay,addPay,addCut,
     otherDeduction:other,otherNote:x.otherNote||'',advanceBefore:before,advanceGiven:given,advanceNote:x.advanceNote||'',
     advanceRecovered:rec,advanceBalance:r2(due-rec),net:r2(earned-rec),noSalary};
 }
@@ -160,16 +164,16 @@ function slipBody(r){
   const c=r.counts||{};
   const pt=r.payType||'monthly',dur=m=>{m=Math.round(m||0);const h=Math.floor(m/60);return (h?h+'h ':'')+(m%60)+'m'};
   const basic=pt==='daily'?`Wages (${r.workDays} day${r.workDays===1?'':'s'} × ${rs(r.payRate)})`:pt==='hourly'?`Wages (${r.hours} hours × ${rs(r.payRate)})`:pt==='weekly'?`Weekly wage (${rs(r.payRate)} a week)`:'Monthly salary';
-  const earn=sh?[['Basic salary',sh.basic],['Dearness allowance (DA)',sh.da],['House rent allowance (HRA)',sh.hra],['EPF',sh.epf],['ESIC',sh.esi],['PF EDLI & admin charges',sh.adm],['Special pay',sh.special],['Conveyance allowance',sh.conv],['Incentive'+(r.bonusNote?' ('+r.bonusNote+')':''),sh.incentive],['Arrear pay',num(sh.arrear)],['Advance salary',sh.advPaid]].filter(([,v],i)=>v||i<3):[...(r.breakup&&r.breakup.length?r.breakup:[[basic,r.gross]]),r.otPay?['Overtime ('+dur(r.otMin)+')',r.otPay]:null,r.bonus?['Bonus'+(r.bonusNote?' ('+r.bonusNote+')':''),r.bonus]:null].filter(Boolean);
+  const earn=sh?[['Basic salary',sh.basic],['Dearness allowance (DA)',sh.da],['House rent allowance (HRA)',sh.hra],['EPF',sh.epf],['ESIC',sh.esi],['PF EDLI & admin charges',sh.adm],['Special pay',sh.special],['Conveyance allowance',sh.conv],['Incentive'+(r.bonusNote?' ('+r.bonusNote+')':''),sh.incentive],['Arrear pay',num(sh.arrear)],['Advance salary',sh.advPaid]].filter(([,v],i)=>v||i<3):[...(r.breakup&&r.breakup.length?r.breakup:[[basic,r.gross]]),r.otPay?['Overtime ('+dur(r.otMin)+')',r.otPay]:null,r.extraPay?['Worked on '+r.extraDays+' day'+(r.extraDays===1?'':'s')+' off',r.extraPay]:null,...(r.addPay||[]).map(i=>[i.name,num(i.amount)]),r.bonus?['Bonus'+(r.bonusNote?' ('+r.bonusNote+')':''),r.bonus]:null].filter(Boolean);
   const ded=sh?[['EPF',sh.epfDed],['ESIC',sh.esiDed],['PF EDLI & admin charges',sh.admDed],['Security deposit',sh.deposit],['Advance salary recovery'+(sh.instalment?' ('+sh.instalment+')':''),sh.recover]].filter(x=>x[1]):[r.lopAmount?['Loss of pay ('+r.lopDays+' day'+(r.lopDays===1?'':'s')+')',r.lopAmount]:null,
     r.lateFine?['Late fine ('+r.lateDays+' late day'+(r.lateDays===1?'':'s')+')',r.lateFine]:null,
     r.earlyFine?['Early leaving fine ('+r.earlyDays+' day'+(r.earlyDays===1?'':'s')+')',r.earlyFine]:null,
-    r.pf?['Provident fund (PF)',r.pf]:null,r.esi?['ESI',r.esi]:null,r.pt?['Professional tax',r.pt]:null,
+    r.pf?['Provident fund (PF)',r.pf]:null,r.esi?['ESI',r.esi]:null,r.pt?['Professional tax',r.pt]:null,r.lwf?['Labour welfare fund',r.lwf]:null,...(r.addCut||[]).map(i=>[i.name,num(i.amount)]),
     r.otherDeduction?['Other deduction'+(r.otherNote?' ('+r.otherNote+')':''),r.otherDeduction]:null,
     r.advanceRecovered?['Advance recovered',r.advanceRecovered]:null].filter(Boolean);
   const tE=earn.reduce((a,x)=>a+x[1],0),tD=ded.reduce((a,x)=>a+x[1],0);
   const li=a=>a.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${esc(rs(v))}</td></tr>`).join('')||'<tr><td>None</td><td class="n">₹0</td></tr>';
-  const att=[['Days in month',r.days],pt==='daily'?['Days worked',r.workDays]:pt==='hourly'?['Hours worked',r.hours]:['Paid days',r.paidDays],sh?['Working days',sh.wd]:null,['Present',c.P],['Late',c.LT],['Half day',c.H],['Absent',c.A],['Paid leave',c.paidLeave],['Unpaid leave (LWP)',c.LWP],['Weekly off',c.WO],['Holiday',c.HL||0],['Not marked'+(pt==='daily'||pt==='hourly'||sh?'':' (paid)'),c.none],r.otMin?['Overtime',dur(r.otMin)]:null,r.lateDays?['Late days',r.lateDays]:null,c.pre?['Before joining',c.pre]:null].filter(Boolean);
+  const att=[['Days in month',r.days],pt==='daily'?['Days worked',r.workDays]:pt==='hourly'?['Hours worked',r.hours]:['Paid days',r.paidDays],sh?['Working days',sh.wd]:null,['Present',c.P],['Late',c.LT],['Half day',c.H],['Absent',c.A],['Paid leave',c.paidLeave],['Unpaid leave (LWP)',c.LWP],['Weekly off',c.WO],['Holiday',c.HL||0],['Not marked'+(pt==='daily'||pt==='hourly'||sh?'':' (paid)'),c.none],r.otMin?['Overtime',dur(r.otMin)]:null,r.lateDays?['Late days',r.lateDays]:null,c.pre?['Before joining or after leaving',c.pre]:null].filter(Boolean);
   return `<div class="ps">
   <div class="ps-hd">${window.tdscLogo?`<img src="${window.tdscLogo}" alt="" style="width:54px;height:51px;background:#fff;border-radius:8px;padding:2px">`:''}<div style="flex:1"><b>${esc(window.tdscX?.rules.coName||'TDSC')}</b><span>Payslip for ${esc(mName(r.month))}${r.branch?' · '+esc(r.branch):''}</span></div><div class="ps-st">${r.final?'Final':'Draft, not finalised'}</div></div>
   <table class="ps-id"><tr><td>Name</td><td><b>${esc(r.name)}</b></td><td>Staff ID</td><td>${esc(r.code)}</td></tr>
@@ -207,9 +211,9 @@ async function save(filename,data){
   catch(e){if(e?.code!=='declined')note('Could not save the file ('+(e?.code||'error')+').')}
 }
 function csv(list){
-  const h=['Staff ID','Name','Role','Department','Branch','Pay type','Days in month','Paid days','Days worked','Hours worked','Loss of pay days','Base pay','Loss of pay','Overtime minutes','Overtime pay','Bonus','Late fine','Early leaving fine','PF','ESI','Professional tax','Other deduction','Advance given','Advance recovered','Advance still owed','Net pay','Employer PF','Employer ESI','Status'];
+  const h=['Staff ID','Name','Role','Department','Branch','Pay type','Days in month','Paid days','Days worked','Hours worked','Loss of pay days','Base pay','Loss of pay','Overtime minutes','Overtime pay','Extra day pay','Fixed allowances','Bonus','Late fine','Early leaving fine','PF','ESI','Professional tax','Labour welfare fund','Fixed deductions','Other deduction','Advance given','Advance recovered','Advance still owed','Net pay','Employer PF','Employer ESI','Status'];
   const q=v=>{const s=String(v??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
-  return [h,...list.map(r=>[r.code,r.name,r.role,r.department,r.branch,r.payType||'monthly',r.days,r.paidDays,r.workDays??'',r.hours??'',r.lopDays,r.gross,r.lopAmount,r.otMin||0,r.otPay||0,r.bonus,r.lateFine||0,r.earlyFine||0,r.pf||0,r.esi||0,r.pt||0,r.otherDeduction,r.advanceGiven,r.advanceRecovered,r.advanceBalance,r.net,r.pfEr||0,r.esiEr||0,r.final?'Final':'Draft'])].map(a=>a.map(q).join(',')).join('\n');
+  return [h,...list.map(r=>[r.code,r.name,r.role,r.department,r.branch,r.payType||'monthly',r.days,r.paidDays,r.workDays??'',r.hours??'',r.lopDays,r.gross,r.lopAmount,r.otMin||0,r.otPay||0,r.extraPay||0,(r.addPay||[]).reduce((a,i)=>a+num(i.amount),0),r.bonus,r.lateFine||0,r.earlyFine||0,r.pf||0,r.esi||0,r.pt||0,r.lwf||0,(r.addCut||[]).reduce((a,i)=>a+num(i.amount),0),r.otherDeduction,r.advanceGiven,r.advanceRecovered,r.advanceBalance,r.net,r.pfEr||0,r.esiEr||0,r.final?'Final':'Draft'])].map(a=>a.map(q).join(',')).join('\n');
 }
 
 /* ---------- salary sheet ---------- */
@@ -364,7 +368,7 @@ function draw(){
   if(!T.staffList(true).length){$('pList').innerHTML=`<div class="empty"><b>No staff yet</b><p class="note">Upload your salary sheet to add everyone at once, or add staff one by one in the Staff tab.</p></div>`;$('pSlip').innerHTML='';return}
   $('pList').innerHTML=(sheet.length?sheetTable(sheet):'')+(!plain.length?'':`<div class="scroll"><table class="stack"><thead><tr><th>ID</th><th>Name</th><th style="text-align:end">Base pay</th><th style="text-align:end">Paid days</th><th style="text-align:end">Loss of pay</th><th style="text-align:end">Overtime and bonus</th><th style="text-align:end">Fines and statutory</th><th style="text-align:end">Advance cut</th><th style="text-align:end">Net pay</th><th></th></tr></thead><tbody>${
     plain.map(r=>`<tr class="${P.slip===r.staffId?'psel':''}"><td>${esc(r.code)}</td><td><b>${esc(r.name)}</b> ${r.final?'<span class="tag fin">Final</span>':r.noSalary?'<span class="tag">No salary set</span>':''}</td>
-    <td class="num">${esc(rs(r.gross))}</td><td class="num">${(r.payType||'monthly')==='hourly'?esc(r.hours)+' h':(r.payType||'monthly')==='daily'?esc(r.workDays)+' days':esc(r.paidDays)+' / '+esc(r.days)}</td><td class="num">${esc(rs(r.lopAmount))}</td><td class="num">${esc(rs(num(r.otPay)+num(r.bonus)))}</td><td class="num">${esc(rs(num(r.lateFine)+num(r.earlyFine)+num(r.pf)+num(r.esi)+num(r.pt)))}</td>
+    <td class="num">${esc(rs(r.gross))}</td><td class="num">${(r.payType||'monthly')==='hourly'?esc(r.hours)+' h':(r.payType||'monthly')==='daily'?esc(r.workDays)+' days':esc(r.paidDays)+' / '+esc(r.days)}</td><td class="num">${esc(rs(r.lopAmount))}</td><td class="num">${esc(rs(num(r.otPay)+num(r.extraPay)+(r.addPay||[]).reduce((a,i)=>a+num(i.amount),0)+num(r.bonus)))}</td><td class="num">${esc(rs(num(r.lateFine)+num(r.earlyFine)+num(r.pf)+num(r.esi)+num(r.pt)+num(r.lwf)+(r.addCut||[]).reduce((a,i)=>a+num(i.amount),0)))}</td>
     <td class="num">${esc(rs(r.advanceRecovered))}${r.advanceBalance?`<br><small class="note">${esc(rs(r.advanceBalance))} left</small>`:''}</td><td class="num"><b>${esc(rs(r.net))}</b></td>
     <td><div class="row" style="justify-content:end">${r.final?`<button class="btn" data-reopen="${esc(r.staffId)}">Reopen</button>`:`<button class="btn" data-extra="${esc(r.staffId)}">Bonus / advance</button>`}<button class="btn" data-slip="${esc(r.staffId)}">Payslip</button></div></td></tr>`).join('')
   }</tbody></table></div>`);
@@ -433,7 +437,7 @@ $('pPrev').addEventListener('click',()=>shift(-1));$('pNext').addEventListener('
 $('pMonth').addEventListener('change',e=>{if(e.target.value)monthChanged(e.target.value)});
 $('pOff').addEventListener('change',e=>{P.off=e.target.checked;draw()});
 $('pBranch').addEventListener('change',e=>{P.branch=e.target.value;draw()});
-window.tdscPay={P,calc,rows,advBefore,key,slipBody,slipFile,openEdit,draw:()=>{if(T?.S.view==='salary')draw()},watch:()=>{if(window.tdsc){T=window.tdsc;subscribe()}}};
+window.tdscPay={P,calc,rows,workDays,downloadSheet,save,advBefore,key,slipBody,slipFile,openEdit,draw:()=>{if(T?.S.view==='salary')draw()},watch:()=>{if(window.tdsc){T=window.tdsc;subscribe()}}};
 $('pFin').addEventListener('click',()=>{P.ask=true;draw()});
 $('pAskNo').addEventListener('click',()=>{P.ask=false;draw()});
 $('pAskYes').addEventListener('click',finalise);

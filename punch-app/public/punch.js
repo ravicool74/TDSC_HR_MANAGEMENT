@@ -5,7 +5,7 @@ const { api, db, refresh, downloads } = window.tdscHost;
 const $ = (id) => document.getElementById(id);
 const box = $('punchBox');
 const IST = 'Asia/Kolkata';
-const PUNCH_RULES = { matchPercent: 80, maxAccuracy: 100, headTurn: true };
+const PUNCH_RULES = { matchPercent: 80, maxAccuracy: 100, headTurn: true, deviceCheck: false };
 
 /** Builds an element. Strings always go in as text, never as HTML. */
 function h(tag, props = {}, ...children) {
@@ -56,6 +56,11 @@ const MESSAGES = {
   address_lookup_failed: 'The address could not be found. Type it in instead.',
   bad_backup: 'That file is not a complete backup of this app. Nothing was changed.',
   too_big: 'That file is too big.',
+  bad_modes: 'Choose at least one of face, location or QR code.',
+  app_punch_off: 'Punching from your own phone is turned off for you. Use the check-in screen at the office.',
+  no_office_qr: 'The office QR code is not made yet. Ask your admin to make it in Settings.',
+  wrong_qr: 'That is not the QR code of your office. Scan the poster at your own office.',
+  device_not_approved: 'This is not the phone you usually punch from. A request was sent to your admin. Try again after they approve this phone.',
   offline: 'No connection to the server. Check your internet and try again.',
 };
 
@@ -114,10 +119,33 @@ const stillOpen = (mine) => {
   if (mine !== turn) throw new Closed();
 };
 
-async function startCamera(mine, title, intro, facing) {
+/** Films until the office's QR code is seen, and returns what it says. */
+async function scanQr(mine, title) {
+  await window.tdscX.loadLib('vendor/jsqr-1.4.0.js', 'jsQR');
+  const { video, cue } = await startCamera(mine, title, 'Scan the QR code on the office poster.', 'environment', true);
+  cue.textContent = 'Point the camera at the office QR code';
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  for (;;) {
+    stillOpen(mine);
+    const scale = Math.min(1, 640 / Math.max(video.videoWidth, 1));
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const found = window.jsQR(data, width, height);
+    if (found?.data) {
+      stopCamera();
+      return found.data;
+    }
+    await wait(200);
+  }
+}
+
+async function startCamera(mine, title, intro, facing, plain = false) {
   const video = h('video', { playsInline: true, muted: true });
   const cue = h('p', { className: 'cue', role: 'status' }, 'Opening the camera');
-  const frame = h('div', { className: `camera ${facing === 'user' ? 'mirror' : ''}` }, video, cue);
+  const frame = h('div', { className: `camera ${facing === 'user' ? 'mirror' : ''} ${plain ? 'plain' : ''}` }, video, cue);
   fill(title, h('p', {}, intro), frame, closeButton('Cancel'));
   const close = await openCamera(video, facing);
   if (mine !== turn) {
@@ -125,6 +153,7 @@ async function startCamera(mine, title, intro, facing) {
     throw new Closed();
   }
   closeCamera = close;
+  if (plain) return { video, cue, frame };
   cue.textContent = 'Keep your face in the oval and look straight ahead';
   await wait(2500);
   stillOpen(mine);
@@ -142,29 +171,37 @@ function facts(pairs) {
 async function punch(staff) {
   const mine = open();
   try {
-    fill(staff.name, h('p', { role: 'status' }, 'Checking your location. This can take up to 12 seconds.'), closeButton('Cancel'));
-    const first = await readLocation();
+    const modes = window.tdscX.modesOf(staff);
+    // The shared check-in screen always checks the location when it does not check the face.
+    const gps = modes.gps || (window.tdscX.auth.role !== 'staff' && !modes.face);
+    if (gps) fill(staff.name, h('p', { role: 'status' }, 'Checking your location. This can take up to 12 seconds.'), closeButton('Cancel'));
+    const first = gps ? await readLocation() : {};
     stillOpen(mine);
     const task = await api('POST', '/api/punch/start', { staffId: staff.id, ...first });
     stillOpen(mine);
 
-    const { video, cue, frame } = await startCamera(mine, verb(task.kind), `Location is fine: ${metres(task.distance)} from ${task.place}.`, 'user');
-    const front = takePhoto(video);
+    const qr = task.qr ? await scanQr(mine, verb(task.kind)) : undefined;
+    let front;
     const turned = [];
-    if (task.turn) {
-      cue.textContent = `Now slowly turn your head to your ${task.turn}`;
-      frame.append(h('span', { className: `arrow ${task.turn}`, ariaHidden: 'true' }, task.turn === 'left' ? '←' : '→'));
-      for (const pause of [1600, 700, 700]) {
-        await wait(pause);
-        stillOpen(mine);
-        turned.push(takePhoto(video));
+    if (task.face) {
+      const intro = task.distance == null ? 'Look at the camera.' : `Location is fine: ${metres(task.distance)} from ${task.place}.`;
+      const { video, cue, frame } = await startCamera(mine, verb(task.kind), intro, 'user');
+      front = takePhoto(video);
+      if (task.turn) {
+        cue.textContent = `Now slowly turn your head to your ${task.turn}`;
+        frame.append(h('span', { className: `arrow ${task.turn}`, ariaHidden: 'true' }, task.turn === 'left' ? '←' : '→'));
+        for (const pause of [1600, 700, 700]) {
+          await wait(pause);
+          stillOpen(mine);
+          turned.push(takePhoto(video));
+        }
       }
+      stopCamera();
     }
-    stopCamera();
-    fill(verb(task.kind), h('p', { role: 'status' }, 'Matching your face. This takes a few seconds.'));
-    const second = await readLocation({ goodEnough: Math.max(20, first.accuracy), timeout: 8000 });
+    fill(verb(task.kind), h('p', { role: 'status' }, task.face ? 'Matching your face. This takes a few seconds.' : 'Saving your punch.'));
+    const second = !gps ? {} : await readLocation({ goodEnough: Math.max(20, first.accuracy), timeout: 8000 });
     stillOpen(mine);
-    const done = await api('POST', '/api/punch/finish', { staffId: staff.id, challengeId: task.challengeId, front, turned, ...second });
+    const done = await api('POST', '/api/punch/finish', { staffId: staff.id, challengeId: task.challengeId, front, turned, qr, ...second });
     await refresh('attendance');
     if (mine === turn) {
       const p = done.punch;
@@ -173,12 +210,12 @@ async function punch(staff) {
         done.late && h('p', { className: 'warn' }, 'This counts as late for your shift.'),
         facts([
           ['Place', p.place],
-          ['Address', p.address],
-          ['Latitude', coord(p.lat)],
-          ['Longitude', coord(p.lng)],
-          ['Distance from office', metres(p.distance)],
-          ['Face match', percent(p.matchPercent)],
-        ]),
+          p.address && ['Address', p.address],
+          p.lat !== null && ['Latitude', coord(p.lat)],
+          p.lat !== null && ['Longitude', coord(p.lng)],
+          p.distance !== null && ['Distance from office', metres(p.distance)],
+          p.matchPercent !== null && ['Face match', percent(p.matchPercent)],
+        ].filter(Boolean)),
         closeButton('Done', true),
       );
     }
@@ -253,7 +290,7 @@ document.addEventListener('click', (e) => {
 });
 
 // ---- punch log ----
-const REASONS = { too_far: 'Too far away', location_vague: 'GPS not clear', location_missing: 'No location', face_mismatch: 'Face did not match', no_head_turn: 'No head turn' };
+const REASONS = { too_far: 'Too far away', location_vague: 'GPS not clear', location_missing: 'No location', face_mismatch: 'Face did not match', no_head_turn: 'No head turn', wrong_qr: 'Wrong QR code' };
 
 function logRow(p) {
   const details = [
@@ -263,7 +300,7 @@ function logRow(p) {
   ].filter(Boolean);
   return h('div', { className: 'pl-row' },
     h('div', { className: 'pl-top' }, h('b', {}, p.name), h('b', { className: p.ok ? '' : 'warn' }, `${p.ok ? (p.kind === 'in' ? 'In' : 'Out') : REASONS[p.reason] || p.reason}, ${clock(p.at)}`)),
-    p.place && h('p', {}, `${p.place}, ${p.address}`),
+    p.place && h('p', {}, [p.place, p.address].filter(Boolean).join(', ')),
     h('p', { className: 'note' }, details.join(', ')),
     p.lat !== null && h('a', { href: mapLink(p), target: '_blank', rel: 'noopener noreferrer' }, 'See on map'));
 }
@@ -321,13 +358,35 @@ function officeForm(branch) {
     note.textContent = 'Address © OpenStreetMap contributors. Correct it if needed.';
   });
   const save = action(note, async () => {
-    const data = { branch, name: name.value.trim(), address: address.value.trim(), lat: number(lat), lng: number(lng), radius: number(radius) };
+    const data = { ...offices.get(id), branch, name: name.value.trim(), address: address.value.trim(), lat: number(lat), lng: number(lng), radius: number(radius) };
     await db.doc(`offices/${id}`).set(data);
     offices.set(id, data);
     drawn = settingsState();
     if (missing) missing.remove();
+    posterButton.hidden = false;
     note.textContent = 'Saved.';
   });
+  const poster = action(note, async () => {
+    const saved = offices.get(id);
+    if (!saved.qr) {
+      const data = { ...saved, qr: crypto.randomUUID() };
+      await db.doc(`offices/${id}`).set(data);
+      offices.set(id, data);
+    }
+    const make = await window.tdscX.loadLib('vendor/qrcode-1.4.4.js', 'qrcode');
+    const code = make(0, 'M');
+    code.addData(offices.get(id).qr);
+    code.make();
+    const title = document.createElement('p');
+    title.textContent = saved.name;
+    await downloads.save({
+      filename: `TDSC office QR ${saved.name.replace(/[^\w -]/g, '')}.html`,
+      data: `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Office QR code</title><style>body{font:28px system-ui,sans-serif;text-align:center;margin:40px}svg{width:min(80vw,520px);height:auto}h1{margin:0}</style></head><body><h1>Scan to punch in or out</h1>${title.outerHTML}${code.createSvgTag(10, 4)}</body></html>`,
+    });
+    note.textContent = 'Poster downloaded. Print it and put it up at the office. It works for people whose punch checks include the office QR code.';
+  });
+  // A poster needs a saved location to belong to.
+  const posterButton = h('button', { type: 'button', className: 'btn', onclick: poster, hidden: !office }, 'Office QR poster');
   return h('div', { className: 'loc' },
     h('b', {}, branch || 'Staff with no branch'),
     missing,
@@ -338,6 +397,7 @@ function officeForm(branch) {
     h('div', { className: 'row' },
       h('button', { type: 'button', className: 'btn pri', onclick: save }, 'Save location'),
       h('button', { type: 'button', className: 'btn', onclick: findAddress }, 'Find address from location'),
+      posterButton,
       office && h('a', { href: mapLink(office), target: '_blank', rel: 'noopener noreferrer' }, 'See on map')));
 }
 
@@ -346,17 +406,19 @@ function rulesForm() {
   const match = h('input', { type: 'number', min: 60, max: 99, value: rules.matchPercent });
   const accuracy = h('input', { type: 'number', min: 10, max: 1000, value: rules.maxAccuracy });
   const turnHead = h('input', { type: 'checkbox', checked: rules.headTurn });
+  const device = h('input', { type: 'checkbox', checked: rules.deviceCheck });
   const save = action(note, async () => {
-    const next = { matchPercent: number(match), maxAccuracy: number(accuracy), headTurn: turnHead.checked };
+    const next = { matchPercent: number(match), maxAccuracy: number(accuracy), headTurn: turnHead.checked, deviceCheck: device.checked };
     await db.doc('settings/punch').set(next);
     rules = next;
     drawn = settingsState();
     note.textContent = 'Saved.';
   });
   return h('div', { className: 'box' },
-    h('h3', {}, 'Face match'),
+    h('h3', {}, 'Face match and device check'),
     h('div', { className: 'setg' }, field('Lowest face match allowed (%)', match), field('Largest GPS error allowed (metres)', accuracy)),
     h('p', {}, h('label', { className: 'chk' }, turnHead, ' Ask people to turn their head, so a printed photo cannot punch in')),
+    h('p', {}, h('label', { className: 'chk' }, device, ' Let staff punch from one phone only. A new phone waits for your approval on Home')),
     note,
     h('button', { type: 'button', className: 'btn pri', onclick: save }, 'Save face match'));
 }
