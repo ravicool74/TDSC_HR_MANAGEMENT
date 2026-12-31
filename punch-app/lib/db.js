@@ -4,6 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
+// Photos taken at each punch. They outgrow a backup file quickly, so backups leave them where they are.
+const PUNCH_PHOTO = 'pp_';
+
 function openDatabase(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -56,4 +59,4 @@ function transaction(db, work) {
   }
 }
 
-module.exports = { openDatabase, transaction };
+module.exports = { PUNCH_PHOTO, openDatabase, transaction };

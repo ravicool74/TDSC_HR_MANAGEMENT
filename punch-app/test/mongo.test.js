@@ -15,6 +15,7 @@ const URI = process.env.MONGODB_TEST_URI;
 const options = { skip: !URI && 'MONGODB_TEST_URI is not set' };
 const PDF = Buffer.from('%PDF-1.4 test');
 const FILE = 'application/octet-stream';
+const fakeFace = { ...require('../lib/face'), readEnrolment: async () => [[1]], thumbnail: (photo) => Buffer.from(photo) };
 
 async function setup(t) {
   const dbName = `tdsc_test_${crypto.randomBytes(5).toString('hex')}`;
@@ -31,7 +32,7 @@ async function setup(t) {
     const storage = await openMongo(db, uri, { dbName, now: () => clock.now });
     await ensureAdmin(db, { mobile: '9000000000', pin: '111111' });
     await storage.save();
-    const server = createApp({ db, storage });
+    const server = createApp({ db, storage, face: fakeFace });
     await new Promise((r) => server.listen(0, r));
     const stop = async () => {
       if (server.listening) await new Promise((r) => server.close(r).closeAllConnections());
@@ -190,4 +191,30 @@ test('a password kept apart signs in, whatever characters it has', options, asyn
 test('a wrong connection link stops the start without showing the password', async () => {
   const db = openDatabase(':memory:');
   await assert.rejects(openMongo(db, 'mongodb://user:topsecret@/'), (err) => !err.message.includes('topsecret'));
+});
+
+test('face photos wait in MongoDB, go away with the face, and punch photos stay out of backups', options, async (t) => {
+  const { start, records } = await setup(t);
+  const first = await start();
+  await first.signIn();
+  const { id } = await first.call('POST', '/api/db/staff', staff());
+  await first.call('POST', `/api/faces/${id}`, { consent: true, photos: ['a', 'b', 'c'] });
+  await first.stop();
+  const punchPhoto = `pp_20261225_${id}_${'0'.repeat(20)}`;
+  await records.collection('blobs').insertOne({ _id: punchPhoto, id: punchPhoto, type: 'image/jpeg', data: Buffer.from('p') });
+
+  const second = await start();
+  await second.signIn();
+  assert.equal((await second.call('GET', `/_blob/${punchPhoto}`)).status, 200);
+  const third = await start();
+  await third.signIn();
+  const backup = await third.call('GET', '/api/backup');
+  assert.deepEqual(backup.files.map((f) => f.id.slice(0, 3)), ['fp_']);
+  assert.equal((await third.call('POST', '/api/restore', backup)).status, 200);
+  assert.equal(await records.collection('blobs').countDocuments(), 2);
+
+  const fourth = await start();
+  await fourth.signIn();
+  assert.equal((await fourth.call('DELETE', `/api/db/staff/${id}`)).status, 200);
+  assert.deepEqual((await records.collection('blobs').find().toArray()).map((b) => b._id), [punchPhoto]);
 });

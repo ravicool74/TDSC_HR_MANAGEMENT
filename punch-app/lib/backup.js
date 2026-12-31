@@ -1,17 +1,18 @@
 'use strict';
 
-const { transaction } = require('./db');
+const { PUNCH_PHOTO, transaction } = require('./db');
 const { COLLECTIONS, problem } = require('./policy');
 const { isMap } = require('./store');
 
 const VERSION = 1;
+const IN_BACKUP = `id NOT GLOB '${PUNCH_PHOTO}*'`;
 // Kept below what a restore accepts, because files grow by a third inside JSON.
 const MAX_FILES_BYTES = 35 * 1024 * 1024;
 const PUNCH_FIELDS = ['staff_id', 'name', 'kind', 'ok', 'reason', 'at', 'place', 'address', 'lat', 'lng', 'accuracy', 'distance', 'match_percent'];
 
 /** Everything except the main admin's login and who is signed in. */
 function createBackup(db, now, { files = true } = {}) {
-  const { total } = db.prepare('SELECT COALESCE(SUM(LENGTH(data)), 0) AS total FROM blobs').get();
+  const { total } = db.prepare('SELECT COALESCE(SUM(LENGTH(data)), 0) AS total FROM blobs WHERE ' + IN_BACKUP).get();
   const withFiles = files && total <= MAX_FILES_BYTES;
   return {
     app: 'tdsc-hr',
@@ -22,7 +23,7 @@ function createBackup(db, now, { files = true } = {}) {
     pins: db.prepare('SELECT * FROM pins').all(),
     faces: db.prepare('SELECT * FROM faces').all(),
     punches: db.prepare(`SELECT ${PUNCH_FIELDS.join(', ')} FROM punches ORDER BY id`).all(),
-    files: withFiles ? db.prepare('SELECT * FROM blobs').all().map((b) => ({ ...b, data: Buffer.from(b.data).toString('base64') })) : [],
+    files: withFiles ? db.prepare('SELECT * FROM blobs WHERE ' + IN_BACKUP).all().map((b) => ({ ...b, data: Buffer.from(b.data).toString('base64') })) : [],
   };
 }
 
@@ -33,7 +34,8 @@ function restoreBackup(db, backup) {
     if (!Array.isArray(backup[part])) throw new Error(`${part} is missing`);
   }
   transaction(db, () => {
-    for (const table of ['docs', 'pins', 'faces', 'face_links', 'punches', 'blobs']) db.exec(`DELETE FROM ${table}`);
+    for (const table of ['docs', 'pins', 'faces', 'face_links', 'punches']) db.exec(`DELETE FROM ${table}`);
+    db.exec('DELETE FROM blobs WHERE ' + IN_BACKUP);
     db.exec("DELETE FROM sessions WHERE user_id <> '@admin'");
     const doc = db.prepare('INSERT INTO docs VALUES (?, ?, ?)');
     for (const { col, id, data } of backup.docs) {
@@ -55,6 +57,7 @@ function restoreBackup(db, backup) {
     for (const p of backup.punches) punch.run(...PUNCH_FIELDS.map((f) => p[f] ?? null));
     const file = db.prepare('INSERT INTO blobs VALUES (?, ?, ?)');
     for (const f of backup.files) {
+      if (String(f.id).startsWith(PUNCH_PHOTO)) throw new Error('bad file record');
       if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(f.type)) throw new Error('bad file record');
       file.run(f.id, f.type, Buffer.from(f.data, 'base64'));
     }

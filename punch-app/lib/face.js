@@ -87,6 +87,25 @@ function decode(dataUrl) {
   }
 }
 
+/** A small JPEG of a photo, to keep with a record. */
+function thumbnail(dataUrl, width = 240) {
+  const from = decode(dataUrl);
+  const height = Math.round((from.height * width) / from.width);
+  const data = Buffer.alloc(width * height * 4, 255);
+  for (let y = 0; y < height; y++) {
+    const [top, bottom] = [Math.floor((y * from.height) / height), Math.max(Math.ceil(((y + 1) * from.height) / height), 1)];
+    for (let x = 0; x < width; x++) {
+      const [left, right] = [Math.floor((x * from.width) / width), Math.max(Math.ceil(((x + 1) * from.width) / width), 1)];
+      for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        for (let j = top; j < bottom; j++) for (let i = left; i < right; i++) sum += from.data[(j * from.width + i) * 3 + c];
+        data[(y * width + x) * 4 + c] = sum / ((bottom - top) * (right - left));
+      }
+    }
+  }
+  return jpeg.encode({ data, width, height }, 80).data;
+}
+
 // One photo at a time keeps memory flat when many people punch in together.
 let queue = Promise.resolve();
 function readFace(dataUrl) {
@@ -166,4 +185,4 @@ async function verify({ front, turned, side, saved, lookalikes = [], minPercent 
   return { ok: false, reason: 'no_head_turn', percent };
 }
 
-module.exports = { FaceError, load, matchPercent, faceDistance, bestDistance, nearerToOther, headTurn, hasTurned, readFace, readEnrolment, verify };
+module.exports = { FaceError, load, thumbnail, matchPercent, faceDistance, bestDistance, nearerToOther, headTurn, hasTurned, readFace, readEnrolment, verify };

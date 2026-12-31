@@ -41,6 +41,12 @@ X.autoStatus=(sid,date,m)=>{
 X.modesOf=s=>({app:true,face:true,qr:false,gps:true,anywhere:false,...s?.modes});
 X.ROLES={admin:'Admin',branch:'Branch manager',assistant:'Assistant manager',manager:'Attendance and leave manager',marker:'Attendance manager',accountant:'Chartered accountant',staff:'Employee'};
 X.proof=p=>[p.place,p.distance!=null&&p.distance+' m from the office point',p.match!=null&&'face '+p.match+'%'].filter(Boolean).join(', ');
+/* Small face photos for the attendance screens. The registered one opens the box to change it. */
+X.faceTile=s=>{const see=AUTH.role!=='accountant'&&(s.hasFace||X.canFace());if(!see||!X.modesOf(s).face)return '';
+  const what=s.facePhoto?`<img src="/_blob/${esc(s.facePhoto)}" alt="" loading="lazy">`:`<span>${s.hasFace?'No photo':'Add face'}</span>`;
+  const tag=s.facePhoto||X.canFace()?'button':'span';
+  return `<${tag} class="fpic"${tag==='button'?` type="button" data-facecard="${esc(s.id)}"`:''} title="Registered face" aria-label="${esc(s.name)}: registered face">${what}</${tag}>`};
+X.punchPics=(s,m)=>AUTH.role==='accountant'?'':[['In',m?.inAt,m?.in],['Out',m?.outAt,m?.out]].filter(([,p])=>p?.photo).map(([k,p,t])=>`<button class="fpic" type="button" data-facepic="${esc(p.photo)}" data-title="${esc(s.name)}, ${k} ${esc(t||'')}" aria-label="${k} photo of ${esc(s.name)}"><img src="/_blob/${esc(p.photo)}" alt="" loading="lazy"><i>${k}</i></button>`).join('');
 /* Keeps the old pay when pay changes, so there is a history to look at. */
 const PAYKEYS=['payType','monthlySalary','payRate','sheet','breakup','addPay','addCut'];
 X.logPay=(old,rec)=>{
@@ -515,7 +521,7 @@ function drawPerson(){
     if(Pn.list){
       cal=`<div class="list plist">${[...Array(n)].map((_,i)=>{const ds=M+'-'+pad(i+1);if(ds>today)return'';const m=T.markOf(ds,s.id),w=m?X.dayWork(s.id,ds,m):null;
         const st=m?(m.s==='L'?(m.half?'Half-day ':'')+m.lt+' leave':({P:'Present',A:'Absent',H:'Half day',LT:'Late',WO:'Week off',HL:'Holiday'}[m.s])):'Not marked';
-        return `<div class="emp"><div class="who"><b>${esc(parse(ds).toLocaleDateString('en-IN',{weekday:'short',day:'numeric'}))}</b></div><div><b>${esc(st)}</b>${m?.in?` · in ${esc(m.in)}`:''}${m?.out?` · out ${esc(m.out)}`:''}${w?.lateDay?' <span class="chip warn">Late</span>':''}${w?.ot?` <span class="chip ok">Overtime ${esc(dur(w.ot))}</span>`:''}</div></div>`}).reverse().join('')}</div>`;
+        return `<div class="emp"><div class="who"><b>${esc(parse(ds).toLocaleDateString('en-IN',{weekday:'short',day:'numeric'}))}</b></div><div><b>${esc(st)}</b>${m?.in?` · in ${esc(m.in)}`:''}${m?.out?` · out ${esc(m.out)}`:''}${w?.lateDay?' <span class="chip warn">Late</span>':''}${w?.ot?` <span class="chip ok">Overtime ${esc(dur(w.ot))}</span>`:''}${m?.inAt?.photo||m?.outAt?.photo?`<div class="fpics">${X.punchPics(s,m)}</div>`:''}</div></div>`}).reverse().join('')}</div>`;
     }else{
       const first=parse(M+'-01').getDay();
       cal=`<div class="pcal">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="dow">${d}</div>`).join('')}${'<div></div>'.repeat(first)}${[...Array(n)].map((_,i)=>{const ds=M+'-'+pad(i+1),m=T.markOf(ds,s.id),fut=ds>today,w=m?X.dayWork(s.id,ds,m):null;

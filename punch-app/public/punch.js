@@ -328,13 +328,15 @@ function registerFace(staff) {
   });
 
   fill(
-    `Register ${staff.name}'s face`,
+    staff.hasFace ? `${staff.name}'s registered face` : `Register ${staff.name}'s face`,
+    staff.facePhoto && h('img', { className: 'fbig', src: `/_blob/${staff.facePhoto}`, alt: `Registered face of ${staff.name}` }),
+    staff.hasFace && !staff.facePhoto && h('p', { className: 'note' }, 'This face was registered before the app kept photos. Take new photos to show it in attendance.'),
     h('p', {}, GOOD_LIGHT),
-    h('p', {}, h('label', { className: 'chk' }, consent, ' The employee knows their face data is kept only for punching in, and has agreed.')),
+    h('p', {}, h('label', { className: 'chk' }, consent, ' The employee knows that their face photo, and a photo at each punch, are kept for attendance, and has agreed.')),
     h('p', {}, h('label', {}, 'Camera', camera)),
     note,
     h('div', { className: 'row' },
-      h('button', { type: 'button', className: 'btn pri', onclick: capture }, 'Open the camera'),
+      h('button', { type: 'button', className: 'btn pri', onclick: capture }, staff.hasFace ? 'Take new photos' : 'Open the camera'),
       h('button', { type: 'button', className: 'btn', onclick: () => sendFaceLink(staff) }, 'Send a one-time link'),
       staff.hasFace && h('button', { type: 'button', className: 'btn danger', onclick: forget }, 'Remove face data'),
       closeButton()),
@@ -386,7 +388,7 @@ async function openFaceLink(code) {
     fill(
       `Register your face, ${name}`,
       h('p', {}, 'Use good light, no mask and no sunglasses. Be alone in front of the camera.'),
-      h('p', {}, h('label', { className: 'chk' }, consent, ` I am ${name}. I agree that my face data is kept only for punching in.`)),
+      h('p', {}, h('label', { className: 'chk' }, consent, ` I am ${name}. I agree that my face photo, and a photo at each punch, are kept for attendance.`)),
       note,
       h('button', { type: 'button', className: 'btn pri', onclick: start }, 'Open the camera'),
     );
@@ -397,7 +399,18 @@ async function openFaceLink(code) {
 const faceCode = new URLSearchParams(location.search).get('face');
 if (faceCode) window.tdscHost.ready.then(() => openFaceLink(faceCode));
 
+/** Shows one face photo large. */
+function showPhoto(id, title) {
+  open();
+  fill(title, h('img', { className: 'fbig', src: `/_blob/${id}`, alt: title }), closeButton('Close', true));
+}
+
 document.addEventListener('click', (e) => {
+  const pic = e.target.closest('[data-facepic]');
+  if (pic) return showPhoto(pic.dataset.facepic, pic.dataset.title);
+  const card = e.target.closest('[data-facecard]');
+  const person = card && window.tdsc.staff.get(card.dataset.facecard);
+  if (person) return window.tdscX.canFace() && person.active !== false ? registerFace(person) : showPhoto(person.facePhoto, `${person.name}'s registered face`);
   const button = e.target.closest('[data-face],[data-facelink]');
   const staff = button && window.tdsc.staff.get(button.dataset.face || button.dataset.facelink);
   if (staff) (button.dataset.face ? registerFace : sendFaceLink)(staff);
@@ -633,7 +646,7 @@ function backupBox() {
   });
   return h('div', { className: 'box' },
     h('h3', {}, 'Backup'),
-    h('p', { className: 'note', style: 'margin-top:0' }, 'Saves all staff, attendance, leave, salary, face and punch records in one file. Keep the file private, because anyone who has it can read salaries.'),
+    h('p', { className: 'note', style: 'margin-top:0' }, 'Saves all staff, attendance, leave, salary, face and punch records in one file. The photos taken at each punch are not in it. Keep the file private, because anyone who has it can read salaries.'),
     h('p', {}, h('button', { type: 'button', className: 'btn em', onclick: save }, 'Download backup')),
     field('Backup file', picker),
     note,
