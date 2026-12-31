@@ -134,12 +134,19 @@ async function readEnrolment(photos) {
   return faces;
 }
 
-/** Compares a punch with the saved face. `turned` is null when the head-turn check is off. */
-async function verify({ front, turned, side, saved, minPercent }) {
+/** True when a face is at least as near to one of these other people as to its own saved photos. */
+const nearerToOther = (face, saved, others) => others.some((other) => bestDistance(face, other) <= bestDistance(face, saved));
+
+/**
+ * Compares a punch with the saved face. `turned` is null when the head-turn check is off.
+ * `lookalikes` holds the saved faces of people who look like this person: the punch must be nearer to its own.
+ */
+async function verify({ front, turned, side, saved, lookalikes = [], minPercent }) {
   const face = await readFace(front);
   if (Math.abs(face.yaw) > MAX_FRONT_YAW) throw new FaceError('look_straight');
   const percent = matchPercent(bestDistance(face.descriptor, saved));
   if (percent < minPercent) return { ok: false, reason: 'face_mismatch', percent };
+  if (nearerToOther(face.descriptor, saved, lookalikes)) return { ok: false, reason: 'face_like_other', percent };
   if (!turned) return { ok: true, percent };
 
   // The front photo was just matched and shares the same light, so it may vouch for the turned one.
@@ -159,4 +166,4 @@ async function verify({ front, turned, side, saved, minPercent }) {
   return { ok: false, reason: 'no_head_turn', percent };
 }
 
-module.exports = { FaceError, load, matchPercent, faceDistance, bestDistance, headTurn, hasTurned, readFace, readEnrolment, verify };
+module.exports = { FaceError, load, matchPercent, faceDistance, bestDistance, nearerToOther, headTurn, hasTurned, readFace, readEnrolment, verify };

@@ -12,12 +12,15 @@ const PHOTOS = ['a', 'a', 'a'];
 const HOUR = 3600e3;
 
 // Stands in for the camera check only: a "photo" is a letter, and equal letters are the same person.
+// The letter e looks like the letter a, but is someone else.
+const faceOf = (letter) => [letter === 'e' ? 97.3 : letter.charCodeAt(0)];
 const fakeFace = {
   ...realFace,
-  readEnrolment: async (photos) => photos.map((p) => [p.charCodeAt(0)]),
-  verify: async ({ front, saved, turned }) => {
-    const percent = saved[0][0] === front.charCodeAt(0) ? 95 : 20;
+  readEnrolment: async (photos) => photos.map(faceOf),
+  verify: async ({ front, saved, lookalikes, turned }) => {
+    const percent = realFace.bestDistance(faceOf(front), saved) <= 0.5 ? 95 : 20;
     if (percent < 80) return { ok: false, reason: 'face_mismatch', percent };
+    if (realFace.nearerToOther(faceOf(front), saved, lookalikes)) return { ok: false, reason: 'face_like_other', percent };
     if (turned && turned[0] !== 'turned') return { ok: false, reason: 'no_head_turn', percent };
     return { ok: true, percent };
   },
@@ -475,6 +478,30 @@ test('managers register faces in their reach, and an assistant manager only mark
   assert.equal((await help('PUT', '/api/db/attendance/2026-12-24', { ...day, marks: { [mina]: { s: 'P' } } })).status, 200);
   assert.equal((await help('PATCH', '/api/db/attendance/2026-12-24', { marks: { [id]: { s: 'A' } } })).status, 403);
   assert.equal((await help('POST', '/api/db/staffNotes', { staffId: mina, text: 'x' })).status, 403);
+});
+
+test('only an admin can register two people who look alike, and each punches with their own face', async (t) => {
+  const { admin, addStaff, signIn, punch, id, other } = await setup(t);
+  await addStaff({ name: 'Mala', phone: '9000000005', pin: '555555', code: 'T5', access: 'manager' });
+  const manager = await signIn('9000000005', '555555');
+  const save = (as, over) => as('POST', `/api/faces/${other}`, { consent: true, photos: ['e', 'e', 'e'], ...over });
+
+  const asked = await save(admin);
+  assert.deepEqual([asked.error, asked.name, asked.mayConfirm, Math.floor(asked.percent)], ['face_already_used', 'Asha', true, 88]);
+  const refused = await save(manager, { differentPeople: true });
+  assert.deepEqual([refused.error, refused.mayConfirm, refused.percent], ['face_already_used', false, undefined]);
+  assert.equal((await save(admin, { differentPeople: true })).status, 200);
+
+  const { limit, faces } = await admin('GET', '/api/faces');
+  assert.equal(limit, 80);
+  assert.deepEqual(faces.map((f) => [f.id, f.near.id, Math.floor(f.near.percent)]).sort(), [[id, other, 88], [other, id, 88]].sort());
+  assert.equal((await manager('GET', '/api/faces')).status, 403);
+
+  const ravi = await signIn('9000000002', '333333');
+  assert.equal((await punch({ front: 'a' }, ravi)).error, 'face_like_other');
+  assert.equal((await punch({ front: 'e' }, ravi)).punch.kind, 'in');
+  assert.equal((await punch({ front: 'e' })).error, 'face_like_other');
+  assert.equal((await punch({ front: 'a' })).punch.kind, 'in');
 });
 
 test('a face link registers one person, once, within a day', async (t) => {

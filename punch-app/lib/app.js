@@ -77,6 +77,13 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
   const ADMIN = ['admin'];
 
   const punchRules = () => ({ ...policy.DEFAULT_PUNCH_RULES, ...store.get('settings', 'punch') });
+  /** Other people whose saved face passes the match limit for these faces, nearest first. */
+  const likeness = (a, b) => Math.max(...a.map((f) => face.matchPercent(face.bestDistance(f, b))));
+  const lookalikes = (staffId, faces) => db.prepare('SELECT * FROM faces WHERE staff_id <> ?').all(staffId)
+    .map((o) => ({ id: o.staff_id, faces: JSON.parse(o.data) }))
+    .map((o) => ({ ...o, percent: likeness(faces, o.faces) }))
+    .filter((o) => o.percent >= punchRules().matchPercent)
+    .sort((a, b) => b.percent - a.percent);
   const savedFace = (staffId) => db.prepare('SELECT data FROM faces WHERE staff_id = ?').get(staffId)?.data;
 
   // ---- sign in ----
@@ -476,7 +483,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     const saved = savedFace(staff.id);
     const { matchPercent } = punchRules();
     const match = modes.face
-      ? await face.verify({ front: body.front, turned, side: challenge.side, saved: JSON.parse(saved), minPercent: matchPercent })
+      ? await face.verify({ front: body.front, turned, side: challenge.side, saved: JSON.parse(saved), lookalikes: lookalikes(staff.id, JSON.parse(saved)).map((o) => o.faces), minPercent: matchPercent })
       : { ok: true };
     if (!match.ok) {
       record(staff, office, next.kind, body, { ...match, distance: place.distance });
@@ -514,16 +521,17 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     return staff;
   };
   /** Reads three photos and saves them as this person's face. `allowed` is asked again after the slow part. */
-  async function enrol(id, body, { allowed, maySee }) {
+  async function enrol(id, body, { allowed, maySee, mayConfirm = false }) {
     need(body.consent === true, 'consent_needed');
     need(Array.isArray(body.photos) && body.photos.length === 3, 'bad_photo');
     const faces = await face.readEnrolment(body.photos);
     allowed();
-    const { matchPercent } = punchRules();
-    const twin = db.prepare('SELECT * FROM faces WHERE staff_id <> ?').all(id).find((o) =>
-      faces.some((f) => face.matchPercent(face.bestDistance(f, JSON.parse(o.data))) >= matchPercent),
-    );
-    if (twin) throw new HttpError(409, 'face_already_used', { name: (maySee(twin.staff_id) && store.get('staff', twin.staff_id)?.name) || 'someone else' });
+    // Two people can look alike to the face library. Only an admin may say that they are different people.
+    const twins = lookalikes(id, faces);
+    if (twins.length && !(mayConfirm && body.differentPeople === true)) {
+      const names = twins.map((o) => (maySee(o.id) && store.get('staff', o.id)?.name) || 'someone else');
+      throw new HttpError(409, 'face_already_used', { name: [...new Set(names)].join(', '), mayConfirm, ...(mayConfirm && { percent: twins[0].percent }) });
+    }
     db.prepare('INSERT INTO faces VALUES (?, ?, ?) ON CONFLICT (staff_id) DO UPDATE SET data = excluded.data, consent_at = excluded.consent_at').run(id, JSON.stringify(faces), now());
     // Any link still out for this person has done its job.
     db.prepare('DELETE FROM face_links WHERE staff_id = ?').run(id);
@@ -534,8 +542,20 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     faceStaff(user, id);
     return enrol(id, body, {
       allowed: () => faceStaff(user, id),
+      mayConfirm: user.role === 'admin',
       maySee: (other) => !policy.ownBranchOnly(user) || branchOf(other) === (user.data.branch || ''),
     });
+  });
+  /** For each person with a saved face: who looks most like them, and by how much. */
+  route('GET', /^\/api\/faces$/, ADMIN, () => {
+    const all = db.prepare('SELECT * FROM faces').all().map((f) => ({ id: f.staff_id, faces: JSON.parse(f.data) }));
+    return {
+      limit: punchRules().matchPercent,
+      faces: all.map((a) => {
+        const [near] = all.filter((b) => b !== a).map((b) => ({ id: b.id, percent: likeness(a.faces, b.faces) })).sort((x, y) => y.percent - x.percent);
+        return { id: a.id, near: near ?? null };
+      }),
+    };
   });
   route('DELETE', /^\/api\/faces\/([\w-]+)$/, FACE_DESK, ({ user, params: [id] }) => {
     faceStaff(user, id);

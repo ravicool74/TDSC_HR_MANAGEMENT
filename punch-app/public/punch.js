@@ -45,6 +45,7 @@ const MESSAGES = {
   face_too_small: 'Hold the phone a little closer to your face.',
   look_straight: 'Look straight at the camera for the first photo.',
   no_head_turn: 'The head turn was not clear. Turn a little further towards the arrow.',
+  face_like_other: 'Your face looked closer to a colleague\'s this time. Try again in good light, looking straight at the camera.',
   photos_differ: 'The three photos did not look like the same person. Take them again in good light.',
   bad_photo: 'The photo did not come out. Try again.',
   consent_needed: 'Tick the box to confirm the employee has agreed.',
@@ -74,7 +75,10 @@ function explain(err) {
   if (err.code === 'location_vague') return `The GPS reading is not clear yet (it could be off by ${metres(d.accuracy)}). Move near a window or outside and try again.`;
   if (err.code === 'map_link_no_point') return 'This link does not hold the exact point. In Google Map, press and hold on the office (right-click on a computer), then copy the two numbers and paste them here.';
   if (err.code === 'face_mismatch') return `The face matched ${percent(d.matchPercent)}, and ${d.minPercent}% is needed. Try again in good light.`;
-  if (err.code === 'face_already_used') return `This face is already registered for ${d.name}.`;
+  if (err.code === 'face_already_used') {
+    if (!d.mayConfirm) return `This face looks like the one saved for ${d.name}. Ask your admin to register it.`;
+    return `This face looks ${percent(d.percent)} like the one saved for ${d.name}. If the wrong person was registered there, remove that face first. If they are two different people, press the button below.`;
+  }
   if (!MESSAGES[err.code]) console.error(err);
   return MESSAGES[err.code] || 'Something went wrong. Try again.';
 }
@@ -236,8 +240,8 @@ async function punch(staff) {
 
 // ---- face registration ----
 const PHOTOS = 3;
-const sendPhotos = (staff) => async (photos) => {
-  await api('POST', `/api/faces/${staff.id}`, { consent: true, photos });
+const sendPhotos = (staff) => async (photos, differentPeople) => {
+  await api('POST', `/api/faces/${staff.id}`, { consent: true, photos, differentPeople });
   await refresh('staff');
 };
 
@@ -250,18 +254,20 @@ async function takeThree(name, facing, save, done) {
     const note = h('p', { className: 'warn', role: 'alert' });
     const strip = h('div', { className: 'shots' });
     const press = h('button', { type: 'button', className: 'btn pri' });
+    const different = h('button', { type: 'button', className: 'btn', hidden: true }, 'They are two different people, save');
     const next = () => shots.indexOf(null);
     const draw = () => {
       strip.replaceChildren(...shots.map((shot, i) => h('button', {
         type: 'button', className: `shot ${i === next() ? 'now' : ''}`, disabled: !shot, ariaLabel: shot ? `Take photo ${i + 1} again` : `Photo ${i + 1}, not taken yet`,
-        onclick: () => { shots[i] = null; note.textContent = ''; draw(); },
+        onclick: () => { shots[i] = null; note.textContent = ''; different.hidden = true; draw(); },
       }, shot ? h('img', { src: shot, alt: '' }) : String(i + 1))));
       cue.textContent = next() < 0 ? 'All 3 photos are taken. Press Save' : `Photo ${next() + 1} of ${PHOTOS}. Look straight, then press the button`;
       press.textContent = next() < 0 ? 'Save these photos' : `Take photo ${next() + 1} of ${PHOTOS}`;
     };
-    press.addEventListener('click', async () => {
+    const work = async (differentPeople) => {
       if (press.disabled) return;
       note.textContent = '';
+      different.hidden = true;
       press.disabled = true;
       strip.inert = true;
       try {
@@ -269,7 +275,7 @@ async function takeThree(name, facing, save, done) {
         else {
           press.textContent = 'Saving';
           cue.textContent = 'Checking the photos. This takes a few seconds';
-          await save([...shots]);
+          await save([...shots], differentPeople);
           stopCamera();
           if (mine === turn) done();
           return;
@@ -279,13 +285,16 @@ async function takeThree(name, facing, save, done) {
         if (err.details?.photo) shots[err.details.photo - 1] = null;
         else if (err.code === 'photos_differ') shots.fill(null);
         note.textContent = `${err.details?.photo ? `Photo ${err.details.photo}: ` : ''}${explain(err)}`;
+        different.hidden = !err.details?.mayConfirm;
         if (err.code === 'bad_face_link') return;
       }
       strip.inert = false;
       press.disabled = false;
       draw();
-    });
-    frame.after(strip, note, press);
+    };
+    press.addEventListener('click', () => work(false));
+    different.addEventListener('click', () => work(true));
+    frame.after(strip, note, h('div', { className: 'row' }, press, different));
     draw();
   } catch (err) {
     stopCamera();
@@ -395,7 +404,7 @@ document.addEventListener('click', (e) => {
 });
 
 // ---- punch log ----
-const REASONS = { too_far: 'Too far away', location_vague: 'GPS not clear', location_missing: 'No location', face_mismatch: 'Face did not match', no_head_turn: 'No head turn', wrong_qr: 'Wrong QR code' };
+const REASONS = { too_far: 'Too far away', location_vague: 'GPS not clear', location_missing: 'No location', face_mismatch: 'Face did not match', face_like_other: 'Looked closer to a colleague', no_head_turn: 'No head turn', wrong_qr: 'Wrong QR code' };
 
 function logRow(p) {
   const details = [
@@ -559,6 +568,37 @@ function rulesForm() {
     h('button', { type: 'button', className: 'btn pri', onclick: save }, 'Save face match'));
 }
 
+/** Shows whose face is saved, and who looks alike to the app. */
+function faceCheckBox() {
+  const note = h('p', { className: 'note', role: 'status' });
+  const list = h('div');
+  const check = action(note, async () => {
+    const { limit, faces } = await api('GET', '/api/faces');
+    const saved = new Map(faces.map((f) => [f.id, f]));
+    const people = [...window.tdsc.staff.values()].filter((s) => s.active !== false).sort((a, b) => a.name.localeCompare(b.name));
+    const alike = (s) => (saved.get(s.id)?.near?.percent ?? 0) >= limit;
+    const says = (s) => {
+      if (!saved.has(s.id)) return 'Face not registered';
+      const { near } = saved.get(s.id);
+      if (!near) return 'Registered';
+      const name = window.tdsc.staff.get(near.id)?.name ?? 'someone else';
+      return alike(s) ? `Registered, but looks ${percent(near.percent)} like ${name}` : `Registered. Nearest is ${name}, ${percent(near.percent)}`;
+    };
+    list.replaceChildren(...people.map((s) => h('div', { className: 'fc-row' },
+      h('span', {}, h('b', {}, s.name), ` ${s.code || ''}`, h('br'), h('small', { className: alike(s) ? 'fc-alike' : 'note' }, says(s))),
+      h('button', { type: 'button', className: 'btn', onclick: () => registerFace(s) }, saved.has(s.id) ? 'Face' : 'Register face'))));
+    const count = people.filter(alike).length;
+    note.textContent = count
+      ? `${count} people look alike to the app. If a wrong person was registered, remove that face and register again. If they are different people, nothing needs changing: a punch is accepted only when it is nearer to the person's own face.`
+      : `No two registered people reach ${limit}%.`;
+  });
+  return h('div', { className: 'box' },
+    h('h3', {}, 'Check registered faces'),
+    h('p', { className: 'note', style: 'margin-top:0' }, 'Compares every saved face with the others, to find a face saved for the wrong person.'),
+    h('button', { type: 'button', className: 'btn em', onclick: check }, 'Check all faces'),
+    note, list);
+}
+
 function backupBox() {
   const note = h('p', { className: 'note', role: 'status' });
   const picker = h('input', { type: 'file', accept: '.json,application/json' });
@@ -613,7 +653,7 @@ function drawSettings() {
       h('h3', {}, 'Punch-in location'),
       h('p', { className: 'note', style: 'margin-top:0' }, 'Staff can punch only within the allowed distance of their branch. Setting it while standing in the office gives the best result.'),
       ...branches.map(officeForm), noBranch && officeForm('')),
-    rulesForm(), backupBox());
+    rulesForm(), faceCheckBox(), backupBox());
 }
 
 window.tdscHost.ready.then((me) => {

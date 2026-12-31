@@ -47,3 +47,5 @@
 .loc { border-top: 1px solid var(--line); padding: 14px 0; }
 .loc:first-of-type { border-top: 0; }
 .loc textarea { min-height: 70px; }
+.fc-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.fc-alike{color:var(--pinkInk);font-weight:600}

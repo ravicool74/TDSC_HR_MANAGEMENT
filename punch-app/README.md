@@ -108,6 +108,8 @@ Kisi staff ko kholkar **Details** mein photo, personal, bank, week off, attendan
 
 Face library do chehron ke beech doori batati hai. 80% ko 0.5 ki doori par rakha gaya hai. Lagbhag 60 photo ke ek chhote public set par is line par ek hi insaan ke 37 mein se 36 jode mile, aur alag logon ke 239 jodon mein se koi nahi mila. Asli staff aur phone par natija alag ho sakta hai.
 
+Agar do alag log app ko ek jaise lagein, toh register karte waqt app naam aur percent batata hai. Pehle dekhein ki us naam par galat insaan ka chehra toh save nahi hai. Sach mein do alag log hon toh admin **They are two different people, save** dabaye. Aise logon ka punch tabhi lagta hai jab chehra apne record ke zyada kareeb ho. **Settings** ka **Check all faces** sabke chehre aapas mein milakar dikhata hai.
+
 ## Seemayein
 
 - Sir ghumane ki jaanch chhapi hui photo ko rokti hai, lekin chalta hua video ya nakli camera pakadna pakka nahi hai.
