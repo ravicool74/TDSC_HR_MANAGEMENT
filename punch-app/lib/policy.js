@@ -8,7 +8,7 @@ const COLLECTIONS = [
   'staff', 'attendance', 'shifts', 'roster', 'settings', 'offices',
   'leaveRequests', 'leaveOpening', 'leaveHolidays', 'leaveTypes',
   'payExtras', 'payroll', 'payments', 'staffDocs', 'reviews', 'staffNotes',
-  'announcements', 'expenses', 'visits', 'devices', 'joinRequests', 'profiles',
+  'announcements', 'expenses', 'visits', 'devices', 'joinRequests', 'profiles', 'facePhotos',
 ];
 const PROFILE_STATUSES = new Set(['draft', 'submitted', 'verified', 'returned', 'approved']);
 const MANAGER_WRITES = new Set(['attendance', 'leaveRequests', 'staffDocs', 'reviews', 'staffNotes']);
@@ -56,8 +56,8 @@ const label = (v, max) => typeof v === 'string' && v.trim() !== '' && v.length <
 const ownBranchOnly = (user) => user.role === 'branch' || user.role === 'assistant';
 
 function canWrite(user, col) {
-  // Employee data moves only through its own steps: fill in, verify, approve.
-  if (col === 'profiles') return false;
+  // Employee data moves only through its own steps, and a face photo only together with the face.
+  if (col === 'profiles' || col === 'facePhotos') return false;
   if (user.role === 'admin') return true;
   if (user.role === 'manager' || user.role === 'branch') return MANAGER_WRITES.has(col);
   return ATTENDANCE_ONLY.has(user.role) && col === 'attendance';
@@ -85,6 +85,7 @@ function visibleProfiles(user, docs, branchOf) {
 /** The records of a collection that this person may see, cut down to what they may see of each. */
 function visible(user, col, docs, { branchOf = () => '', since = '' } = {}) {
   if (user.role === 'admin') return docs;
+  if (col === 'facePhotos') return [];
   if (col === 'profiles') return visibleProfiles(user, docs, branchOf);
   if (user.role === 'accountant') return ACCOUNTANT_HIDDEN.has(col) ? [] : docs;
   if (user.role !== 'staff') {

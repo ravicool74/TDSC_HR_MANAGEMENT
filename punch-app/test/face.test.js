@@ -24,3 +24,13 @@ test('a photo without a face, or a file that is not a photo, is refused', async 
   await assert.rejects(face.readFace('data:image/jpeg;base64,AAAA'), { code: 'bad_photo' });
   await assert.rejects(face.readFace(null), { code: 'bad_photo' });
 });
+
+test('a small photo keeps its shape and colours', () => {
+  const data = Buffer.alloc(480 * 640 * 4, 255);
+  for (let i = 0; i < 480 * 320; i++) data.set([200, 40, 40], i * 4);
+  const small = face.thumbnail(`data:image/jpeg;base64,${jpeg.encode({ width: 480, height: 640, data }, 90).data.toString('base64')}`);
+  const got = jpeg.decode(small);
+  assert.deepEqual([got.width, got.height], [240, 320]);
+  assert.ok(Math.abs(got.data[0] - 200) < 8 && got.data[1] < 60);
+  assert.ok(got.data[(310 * 240 + 100) * 4 + 1] > 245);
+});

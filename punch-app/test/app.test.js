@@ -12,12 +12,16 @@ const PHOTOS = ['a', 'a', 'a'];
 const HOUR = 3600e3;
 
 // Stands in for the camera check only: a "photo" is a letter, and equal letters are the same person.
+// The letter e looks like the letter a, but is someone else.
+const faceOf = (letter) => [letter === 'e' ? 97.3 : letter.charCodeAt(0)];
 const fakeFace = {
   ...realFace,
-  readEnrolment: async (photos) => photos.map((p) => [p.charCodeAt(0)]),
-  verify: async ({ front, saved, turned }) => {
-    const percent = saved[0][0] === front.charCodeAt(0) ? 95 : 20;
+  readEnrolment: async (photos) => photos.map(faceOf),
+  thumbnail: (photo) => Buffer.from(`small ${photo}`),
+  verify: async ({ front, saved, lookalikes, turned }) => {
+    const percent = realFace.bestDistance(faceOf(front), saved) <= 0.5 ? 95 : 20;
     if (percent < 80) return { ok: false, reason: 'face_mismatch', percent };
+    if (realFace.nearerToOther(faceOf(front), saved, lookalikes)) return { ok: false, reason: 'face_like_other', percent };
     if (turned && turned[0] !== 'turned') return { ok: false, reason: 'no_head_turn', percent };
     return { ok: true, percent };
   },
@@ -258,7 +262,9 @@ test('deleted staff stay in past records, and can be restored', async (t) => {
   const marks = await read('attendance');
   await admin('PUT', '/api/db/payments/p1', { staffId: id, amount: 500, date: '2026-12-25', kind: 'salary' });
   assert.equal((await admin('DELETE', `/api/db/staff/${id}`)).status, 200);
-  assert.deepEqual(await person(), { ...before, active: false, deletedOn: '2026-12-25', hasPin: false, hasFace: false });
+  const { facePhoto, ...kept } = before;
+  assert.ok(facePhoto);
+  assert.deepEqual(await person(), { ...kept, active: false, deletedOn: '2026-12-25', hasPin: false, hasFace: false });
   assert.deepEqual(await read('attendance'), marks);
   assert.equal((await read('payments')).length, 1);
 
@@ -355,7 +361,6 @@ test('employee data is filled in, verified by the branch manager, approved by th
   assert.equal((await admin('POST', `/api/profile/${id}/approve`, {})).status, 200);
   assert.deepEqual((await admin('GET', '/api/db/staffDocs')).docs, []);
   assert.equal((await admin('GET', `/_blob/${doc.id}`)).status, 404);
-  assert.ok(other);
 });
 
 test('a branch manager cannot check their own form', async (t) => {
@@ -475,6 +480,70 @@ test('managers register faces in their reach, and an assistant manager only mark
   assert.equal((await help('PUT', '/api/db/attendance/2026-12-24', { ...day, marks: { [mina]: { s: 'P' } } })).status, 200);
   assert.equal((await help('PATCH', '/api/db/attendance/2026-12-24', { marks: { [id]: { s: 'A' } } })).status, 403);
   assert.equal((await help('POST', '/api/db/staffNotes', { staffId: mina, text: 'x' })).status, 403);
+});
+
+test('only an admin can register two people who look alike, and each punches with their own face', async (t) => {
+  const { admin, addStaff, signIn, punch, id, other } = await setup(t);
+  await addStaff({ name: 'Mala', phone: '9000000005', pin: '555555', code: 'T5', access: 'manager' });
+  const manager = await signIn('9000000005', '555555');
+  const save = (as, over) => as('POST', `/api/faces/${other}`, { consent: true, photos: ['e', 'e', 'e'], ...over });
+
+  const asked = await save(admin);
+  assert.deepEqual([asked.error, asked.name, asked.mayConfirm, Math.floor(asked.percent)], ['face_already_used', 'Asha', true, 88]);
+  const refused = await save(manager, { differentPeople: true });
+  assert.deepEqual([refused.error, refused.mayConfirm, refused.percent], ['face_already_used', false, undefined]);
+  assert.equal((await save(admin, { differentPeople: true })).status, 200);
+
+  const { limit, faces } = await admin('GET', '/api/faces');
+  assert.equal(limit, 80);
+  assert.deepEqual(faces.map((f) => [f.id, f.near.id, Math.floor(f.near.percent)]).sort(), [[id, other, 88], [other, id, 88]].sort());
+  assert.equal((await manager('GET', '/api/faces')).status, 403);
+
+  const ravi = await signIn('9000000002', '333333');
+  assert.equal((await punch({ front: 'a' }, ravi)).error, 'face_like_other');
+  assert.equal((await punch({ front: 'e' }, ravi)).punch.kind, 'in');
+  assert.equal((await punch({ front: 'e' })).error, 'face_like_other');
+  assert.equal((await punch({ front: 'a' })).punch.kind, 'in');
+});
+
+test('the registered face and each punch keep a photo that only the right people see', async (t) => {
+  const { base, admin, staff, punch, addStaff, signIn, markOf, id } = await setup(t);
+  const person = async () => (await admin('GET', '/api/db/staff')).docs.find((d) => d.id === id).data;
+  const see = async (as, photo) => (await as('GET', `/_blob/${photo}`)).status;
+  const { facePhoto } = await person();
+  assert.match(facePhoto, /^fp_/);
+
+  await punch();
+  const { photo } = (await markOf('2026-12-25')).inAt;
+  assert.match(photo, /^pp_20261225_/);
+
+  await addStaff({ name: 'Bina', phone: '9000000006', pin: '666666', code: 'T6', access: 'branch', branch: 'Patna' });
+  await addStaff({ name: 'Mala', phone: '9000000005', pin: '555555', code: 'T5', access: 'manager' });
+  await addStaff({ name: 'Anil', phone: '9000000007', pin: '777777', code: 'T7', access: 'accountant' });
+  const [ravi, bina, mala, anil] = [await signIn('9000000002', '333333'), await signIn('9000000006', '666666'), await signIn('9000000005', '555555'), await signIn('9000000007', '777777')];
+  for (const p of [facePhoto, photo]) {
+    assert.deepEqual([await see(admin, p), await see(staff, p), await see(mala, p)], [200, 200, 200]);
+    assert.deepEqual([await see(ravi, p), await see(bina, p), await see(anil, p)], [404, 404, 404]);
+    assert.equal((await fetch(`${base}/_blob/${p}`)).status, 404);
+    assert.equal((await mala('DELETE', `/api/files/${p}`)).status, 403);
+  }
+  assert.deepEqual((await mala('GET', '/api/db/facePhotos')).docs, []);
+
+  // Saving the staff record does not copy the photo into it, and a new face replaces the old photo.
+  await admin('PUT', `/api/db/staff/${id}`, await person());
+  await admin('POST', `/api/faces/${id}`, { consent: true, photos: PHOTOS });
+  const renewed = (await person()).facePhoto;
+  assert.notEqual(renewed, facePhoto);
+  assert.equal(await see(admin, facePhoto), 404);
+
+  const backup = await admin('GET', '/api/backup');
+  assert.deepEqual(backup.files.map((f) => f.id), [renewed]);
+  assert.equal((await admin('POST', '/api/restore', backup)).status, 200);
+  assert.deepEqual([await see(admin, renewed), await see(admin, photo)], [200, 200]);
+
+  await admin('DELETE', `/api/faces/${id}`);
+  assert.deepEqual([(await person()).hasFace, (await person()).facePhoto, await see(admin, renewed), await see(admin, photo)], [false, undefined, 404, 200]);
+  assert.equal((await admin('GET', '/api/db/facePhotos')).docs.length, 0);
 });
 
 test('a face link registers one person, once, within a day', async (t) => {

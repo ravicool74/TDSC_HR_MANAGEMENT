@@ -36,8 +36,8 @@ const WHY={mobile_taken:'Someone else already signs in with that mobile number.'
 const why=e=>WHY[err(e)]||'Could not save ('+err(e)+').';
 async function saveRules(patch){const R={...X.rules,...patch};await db.doc('settings/rules').set(R);X.rules=R}
 async function saveStaff(s,patch){
-  const {id,hasPin,hasFace,...rec}={...s,...patch};X.logPay(s,rec);
-  await db.doc('staff/'+id).set(rec);T.staff.set(id,{...rec,id,hasPin:hasPin||!!patch.pin,hasFace,pin:undefined});
+  const {id,hasPin,hasFace,facePhoto,...rec}={...s,...patch};X.logPay(s,rec);
+  await db.doc('staff/'+id).set(rec);T.staff.set(id,{...rec,id,hasPin:hasPin||!!patch.pin,hasFace,facePhoto,pin:undefined});
 }
 const opt=(list,v)=>list.map(o=>{const [k,t]=Array.isArray(o)?o:[o,o];return `<option value="${esc(k)}"${String(v??'')===String(k)?' selected':''}>${esc(t||'Not set')}</option>`}).join('');
 

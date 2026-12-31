@@ -7,6 +7,7 @@ const path = require('node:path');
 const attendance = require('./attendance');
 const { createAuth, digits, hashPin } = require('./auth');
 const { createBackup, restoreBackup, MAX_FILES_BYTES } = require('./backup');
+const { PUNCH_PHOTO } = require('./db');
 const defaultFace = require('./face');
 const geo = require('./geo');
 const { localStorage, StorageError } = require('./mongo');
@@ -77,6 +78,28 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
   const ADMIN = ['admin'];
 
   const punchRules = () => ({ ...policy.DEFAULT_PUNCH_RULES, ...store.get('settings', 'punch') });
+  /** Other people whose saved face passes the match limit for these faces, nearest first. */
+  const likeness = (a, b) => Math.max(...a.map((f) => face.matchPercent(face.bestDistance(f, b))));
+  const lookalikes = (staffId, faces) => db.prepare('SELECT * FROM faces WHERE staff_id <> ?').all(staffId)
+    .map((o) => ({ id: o.staff_id, faces: JSON.parse(o.data) }))
+    .map((o) => ({ ...o, percent: likeness(faces, o.faces) }))
+    .filter((o) => o.percent >= punchRules().matchPercent)
+    .sort((a, b) => b.percent - a.percent);
+  /** Face photos carry the person in their name, so that is who may see them, whatever a record says. */
+  const PHOTO_ID = /^(?:fp|pp_\d{8})_([\w-]+)_[0-9a-f]{20}$/;
+  const savePhoto = (kind, staffId, dataUrl) => {
+    const id = `${kind}_${staffId}_${store.newId()}`;
+    db.prepare('INSERT INTO blobs VALUES (?, ?, ?)').run(id, 'image/jpeg', face.thumbnail(dataUrl));
+    return id;
+  };
+  const facePhoto = (staffId) => store.get('facePhotos', staffId)?.photo;
+  /** The photo has to be here before it can be deleted. */
+  const loadFacePhoto = async (staffId) => facePhoto(staffId) && storage.loadFiles(facePhoto(staffId));
+  const removeFace = (staffId) => {
+    db.prepare('DELETE FROM faces WHERE staff_id = ?').run(staffId);
+    db.prepare('DELETE FROM blobs WHERE id = ?').run(facePhoto(staffId) ?? '');
+    store.remove('facePhotos', staffId);
+  };
   const savedFace = (staffId) => db.prepare('SELECT data FROM faces WHERE staff_id = ?').get(staffId)?.data;
 
   // ---- sign in ----
@@ -112,13 +135,14 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     if (wrong) throw new HttpError(422, wrong);
   };
   const removeStaff = (id) => {
-    for (const table of ['pins', 'faces', 'face_links']) db.prepare(`DELETE FROM ${table} WHERE staff_id = ?`).run(id);
+    for (const table of ['pins', 'face_links']) db.prepare(`DELETE FROM ${table} WHERE staff_id = ?`).run(id);
+    removeFace(id);
     store.remove('devices', id);
     auth.endSessions(id);
   };
 
   /** PINs live apart from the staff record, hashed, and are never sent back to a browser. */
-  async function saveStaff(id, { pin, hasPin, hasFace, ...data }) {
+  async function saveStaff(id, { pin, hasPin, hasFace, facePhoto: _, ...data }) {
     check('staff', id, data);
     if (data.active !== false) delete data.deletedOn;
     const hash = pin ? (need(/^\d{6}$/.test(pin), 'bad_pin'), await hashPin(pin)) : null;
@@ -243,7 +267,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     if (col === 'staff') {
       const ids = (table) => new Set(db.prepare(`SELECT staff_id FROM ${table}`).all().map((r) => r.staff_id));
       const [pins, faces] = [ids('pins'), ids('faces')];
-      for (const d of docs) d.data = { ...d.data, hasPin: pins.has(d.id), hasFace: faces.has(d.id) };
+      for (const d of docs) d.data = { ...d.data, hasPin: pins.has(d.id), hasFace: faces.has(d.id), facePhoto: facePhoto(d.id) };
     }
     return { rev: store.revision(col), docs };
   });
@@ -303,8 +327,9 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     store.set(col, id, next);
     return {};
   });
-  route('DELETE', /^\/api\/db\/(\w+)\/([\w-]+)$/, OFFICE, ({ user, params: [name, id], query }) => {
+  route('DELETE', /^\/api\/db\/(\w+)\/([\w-]+)$/, OFFICE, async ({ user, params: [name, id], query }) => {
     const col = collection(name);
+    if (col === 'staff') await loadFacePhoto(id);
     // Removing a whole day would take other branches' marks with it.
     if (!policy.canWrite(user, col) || (user.role !== 'admin' && col === 'attendance')) throw new HttpError(403, 'not_allowed');
     checkBranch(user, col, store.get(col, id));
@@ -329,6 +354,8 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
   /** Photos are for whoever may see that person; documents are for the office. */
   function mayRead(user, blobId) {
     if (user.role === 'admin') return true;
+    const [, person] = PHOTO_ID.exec(blobId) || [];
+    if (person) return person === user.id || (DESK.includes(user.role) && (!policy.ownBranchOnly(user) || branchOf(person) === (user.data.branch || '')));
     if (policy.visible(user, 'profiles', store.list('profiles'), { branchOf }).some((p) => p.data.docs.some((d) => d.id === blobId))) return true;
     const inBranch = (staffId) => !policy.ownBranchOnly(user) || branchOf(staffId) === (user.data.branch || '');
     const photo = store.list('staff').find((s) => s.data.photo === blobId);
@@ -337,6 +364,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     return Boolean(doc) && inBranch(doc.data.staffId);
   }
   route('DELETE', /^\/api\/files\/(\w+)$/, OFFICE, async ({ user, params: [id] }) => {
+    if (PHOTO_ID.test(id)) throw new HttpError(403, 'not_allowed');
     await storage.loadFiles(id);
     const document = store.list('staffDocs').find((d) => d.data.assetId === id);
     const photo = store.list('staff').some((s) => s.data.photo === id);
@@ -476,7 +504,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     const saved = savedFace(staff.id);
     const { matchPercent } = punchRules();
     const match = modes.face
-      ? await face.verify({ front: body.front, turned, side: challenge.side, saved: JSON.parse(saved), minPercent: matchPercent })
+      ? await face.verify({ front: body.front, turned, side: challenge.side, saved: JSON.parse(saved), lookalikes: lookalikes(staff.id, JSON.parse(saved)).map((o) => o.faces), minPercent: matchPercent })
       : { ok: true };
     if (!match.ok) {
       record(staff, office, next.kind, body, { ...match, distance: place.distance });
@@ -491,6 +519,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     const punch = record(staff, office, next.kind, modes.gps ? body : {}, { ...place, ...match });
     const whole = (n, round) => (n == null ? null : round(n));
     const proof = { place: punch.place, lat: punch.lat, lng: punch.lng, distance: whole(place.distance, Math.round), match: whole(match.percent, Math.floor) };
+    if (modes.face) proof.photo = savePhoto(`${PUNCH_PHOTO}${next.date.replaceAll('-', '')}`, staff.id, body.front);
     return { punch, ...attendance.applyPunch(store, staff.id, next, punch.at, proof) };
   });
   route('GET', /^\/api\/punches$/, DESK, ({ user, query }) => {
@@ -514,17 +543,21 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     return staff;
   };
   /** Reads three photos and saves them as this person's face. `allowed` is asked again after the slow part. */
-  async function enrol(id, body, { allowed, maySee }) {
+  async function enrol(id, body, { allowed, maySee, mayConfirm = false }) {
     need(body.consent === true, 'consent_needed');
     need(Array.isArray(body.photos) && body.photos.length === 3, 'bad_photo');
     const faces = await face.readEnrolment(body.photos);
+    await loadFacePhoto(id);
     allowed();
-    const { matchPercent } = punchRules();
-    const twin = db.prepare('SELECT * FROM faces WHERE staff_id <> ?').all(id).find((o) =>
-      faces.some((f) => face.matchPercent(face.bestDistance(f, JSON.parse(o.data))) >= matchPercent),
-    );
-    if (twin) throw new HttpError(409, 'face_already_used', { name: (maySee(twin.staff_id) && store.get('staff', twin.staff_id)?.name) || 'someone else' });
+    // Two people can look alike to the face library. Only an admin may say that they are different people.
+    const twins = lookalikes(id, faces);
+    if (twins.length && !(mayConfirm && body.differentPeople === true)) {
+      const names = twins.map((o) => (maySee(o.id) && store.get('staff', o.id)?.name) || 'someone else');
+      throw new HttpError(409, 'face_already_used', { name: [...new Set(names)].join(', '), mayConfirm, ...(mayConfirm && { percent: twins[0].percent }) });
+    }
     db.prepare('INSERT INTO faces VALUES (?, ?, ?) ON CONFLICT (staff_id) DO UPDATE SET data = excluded.data, consent_at = excluded.consent_at').run(id, JSON.stringify(faces), now());
+    db.prepare('DELETE FROM blobs WHERE id = ?').run(facePhoto(id) ?? '');
+    store.set('facePhotos', id, { photo: savePhoto('fp', id, body.photos[0]) });
     // Any link still out for this person has done its job.
     db.prepare('DELETE FROM face_links WHERE staff_id = ?').run(id);
     store.touch('staff');
@@ -534,12 +567,25 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     faceStaff(user, id);
     return enrol(id, body, {
       allowed: () => faceStaff(user, id),
+      mayConfirm: user.role === 'admin',
       maySee: (other) => !policy.ownBranchOnly(user) || branchOf(other) === (user.data.branch || ''),
     });
   });
-  route('DELETE', /^\/api\/faces\/([\w-]+)$/, FACE_DESK, ({ user, params: [id] }) => {
+  /** For each person with a saved face: who looks most like them, and by how much. */
+  route('GET', /^\/api\/faces$/, ADMIN, () => {
+    const all = db.prepare('SELECT * FROM faces').all().map((f) => ({ id: f.staff_id, faces: JSON.parse(f.data) }));
+    return {
+      limit: punchRules().matchPercent,
+      faces: all.map((a) => {
+        const [near] = all.filter((b) => b !== a).map((b) => ({ id: b.id, percent: likeness(a.faces, b.faces) })).sort((x, y) => y.percent - x.percent);
+        return { id: a.id, near: near ?? null };
+      }),
+    };
+  });
+  route('DELETE', /^\/api\/faces\/([\w-]+)$/, FACE_DESK, async ({ user, params: [id] }) => {
     faceStaff(user, id);
-    db.prepare('DELETE FROM faces WHERE staff_id = ?').run(id);
+    await loadFacePhoto(id);
+    removeFace(id);
     store.touch('staff');
     return {};
   });
@@ -678,7 +724,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     await storage.loadFiles(id);
     const blob = db.prepare('SELECT * FROM blobs WHERE id = ?').get(id);
     if (!blob) throw new HttpError(404, 'not_found');
-    res.writeHead(200, { 'Content-Type': blob.type, 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline' });
+    res.writeHead(200, { 'Content-Type': blob.type, 'Cache-Control': PHOTO_ID.test(id) ? 'private, max-age=3600' : 'private, no-store', 'Content-Disposition': 'inline' });
     res.end(Buffer.from(blob.data));
   }
 
@@ -706,7 +752,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     );
     try {
       const url = new URL(req.url, 'http://localhost');
-      const blob = /^\/_blob\/(\w+)$/.exec(url.pathname);
+      const blob = /^\/_blob\/([\w-]+)$/.exec(url.pathname);
       if (url.pathname === '/healthz') sendJson(res, 200, { ok: true });
       else if (url.pathname.startsWith('/api/')) await handleApi(req, res, url);
       else if (blob) await sendBlob(req, res, blob[1]);

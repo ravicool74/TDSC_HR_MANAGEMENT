@@ -84,7 +84,7 @@ function statusButtons(date,s){
   const X=XX(),w=m&&X?X.dayWork(s.id,date,m):null;
   const chips=w?[w.lateDay?['warn','Late'+(w.late?' '+dur(w.late):'')]:null,w.earlyDay?['warn','Left '+dur(w.early)+' early']:null,w.ot?['ok','Overtime '+dur(w.ot)]:null,w.worked!=null?['','Worked '+dur(w.worked)]:null].filter(Boolean):[];
   const ph=[['In',m?.inAt],['Out',m?.outAt]].filter(([,p])=>p).map(([k,p])=>`<span class="chip ok">${k}: ${esc(XX().proof(p))}</span>`).join('');
-  const tm=`<div class="pt"><label>In <input type="time" data-tin="${esc(s.id)}" value="${esc(m?.in||'')}" aria-label="Punch in time"></label><label>Out <input type="time" data-tout="${esc(s.id)}" value="${esc(m?.out||'')}" aria-label="Punch out time"></label>${chips.map(([c,t])=>`<span class="chip ${c}">${esc(t)}</span>`).join('')}${ph}</div>`;
+  const tm=`<div class="pt"><label>In <input type="time" data-tin="${esc(s.id)}" value="${esc(m?.in||'')}" aria-label="Punch in time"></label><label>Out <input type="time" data-tout="${esc(s.id)}" value="${esc(m?.out||'')}" aria-label="Punch out time"></label>${chips.map(([c,t])=>`<span class="chip ${c}">${esc(t)}</span>`).join('')}${ph}${XX()?.punchPics?.(s,m)||''}</div>`;
   return `<div class="sts">${btns}${lv}</div>${tm}`;
 }
 function renderToday(){
@@ -104,7 +104,7 @@ function renderToday(){
   if(!staffLoaded){$('dList').innerHTML='<p class="note">Loading staff…</p>';return}
   if(!list.length){$('dList').innerHTML=`<div class="empty"><b>No staff yet</b><p class="note">Add your team in the Staff tab, then mark attendance here each day.</p><button class="btn pri" data-go="staff-add">Add staff</button></div>`;return}
   const shown=list.filter(s=>!q||[s.name,s.code,s.role,s.department].join(' ').toLowerCase().includes(q));
-  $('dList').innerHTML=`<div class="list">${shown.map(s=>`<div class="emp"><div class="who"><b>${esc(s.name)}</b><span>${esc(s.code)}${s.role?' · '+esc(s.role):''}${X?' · '+esc(X.shiftOf(s.id,d).name):''}</span></div><div>${statusButtons(d,s)}</div></div>`).join('')||'<p class="note">No one matches that search.</p>'}</div>`;
+  $('dList').innerHTML=`<div class="list">${shown.map(s=>`<div class="emp"><div class="who withface">${X?.faceTile?.(s)||''}<div><b>${esc(s.name)}</b><span>${esc(s.code)}${s.role?' · '+esc(s.role):''}${X?' · '+esc(X.shiftOf(s.id,d).name):''}</span></div></div><div>${statusButtons(d,s)}</div></div>`).join('')||'<p class="note">No one matches that search.</p>'}</div>`;
 }
 
 /* ---------- render: staff ---------- */
@@ -249,7 +249,7 @@ let delId='';
 $('sList').addEventListener('click',e=>{
   const del=e.target.closest('[data-sdel]'),back=e.target.closest('[data-srestore]');
   if(del){const s=staff.get(delId=del.dataset.sdel);$('sDelT').textContent=`Delete ${s.name} (${s.code})? Their login and face are removed. Past attendance, salary and payments stay in the records.`;$('sDelAsk').classList.add('on');$('sDelAsk').scrollIntoView({block:'center'});$('sDelNo').focus({preventScroll:true})}
-  else if(back){const {id,hasPin,hasFace,deletedOn,...rec}=staff.get(back.dataset.srestore);saveStaff({...rec,active:true},id)}
+  else if(back){const {id,hasPin,hasFace,facePhoto,deletedOn,...rec}=staff.get(back.dataset.srestore);saveStaff({...rec,active:true},id)}
 });
 $('sDelNo').onclick=()=>$('sDelAsk').classList.remove('on');
 $('sDelYes').onclick=async()=>{$('sDelAsk').classList.remove('on');try{await db.doc('staff/'+delId).delete();banner('')}catch(e){banner('Could not delete ('+(e?.code||'error')+').')}};

@@ -2,7 +2,9 @@
 
 const crypto = require('node:crypto');
 const { MongoClient } = require('mongodb');
-const { transaction } = require('./db');
+const { PUNCH_PHOTO, transaction } = require('./db');
+
+const IN_BACKUP = { _id: { $not: new RegExp(`^${PUNCH_PHOTO}`) } };
 
 // MongoDB refuses a second database whose name differs only in capitals, so this has to match the one in Atlas.
 const DB_NAME = 'TDSC_HR';
@@ -169,12 +171,12 @@ async function openMongo(db, uri, { dbName = DB_NAME, now = Date.now } = {}) {
         if (sql.changes.get(seq)) await guarded(() => write(seq));
       });
     },
-    /** Brings one uploaded file, or all of them, into the SQLite copy. */
+    /** Brings one uploaded file, or all that belong in a backup, into the SQLite copy. */
     async loadFiles(id) {
       const files = mongo.collection('blobs');
       await inOrder(() => guarded(async () => {
         if (stale) throw new StorageError('The files were not read.');
-        const ids = id === undefined ? (await files.find({}, { projection: { _id: 1 } }).toArray()).map((f) => f._id) : [id];
+        const ids = id === undefined ? (await files.find(IN_BACKUP, { projection: { _id: 1 } }).toArray()).map((f) => f._id) : [id];
         for (const each of ids) {
           if (pick.get('blobs').get(each)) continue;
           const file = await files.findOne({ _id: each });
@@ -188,7 +190,7 @@ async function openMongo(db, uri, { dbName = DB_NAME, now = Date.now } = {}) {
     },
     async filesSize() {
       return guarded(async () => {
-        const [sum] = await mongo.collection('blobs').aggregate([{ $group: { _id: null, total: { $sum: { $binarySize: '$data' } } } }]).toArray();
+        const [sum] = await mongo.collection('blobs').aggregate([{ $match: IN_BACKUP }, { $group: { _id: null, total: { $sum: { $binarySize: '$data' } } } }]).toArray();
         return sum?.total ?? 0;
       });
     },
