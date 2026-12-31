@@ -330,7 +330,7 @@ function registerFace(staff) {
   fill(
     staff.hasFace ? `${staff.name}'s registered face` : `Register ${staff.name}'s face`,
     staff.facePhoto && h('img', { className: 'fbig', src: `/_blob/${staff.facePhoto}`, alt: `Registered face of ${staff.name}` }),
-    staff.hasFace && !staff.facePhoto && h('p', { className: 'note' }, 'This face was registered before the app kept photos. Take new photos to show it in attendance.'),
+    staff.hasFace && !staff.facePhoto && h('p', { className: 'note' }, 'This face was registered before the app kept photos. The photo is added at the next punch, or take new photos now. The saved face stays until the new photos are accepted.'),
     h('p', {}, GOOD_LIGHT),
     h('p', {}, h('label', { className: 'chk' }, consent, ' The employee knows that their face photo, and a photo at each punch, are kept for attendance, and has agreed.')),
     h('p', {}, h('label', {}, 'Camera', camera)),

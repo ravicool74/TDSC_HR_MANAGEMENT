@@ -104,7 +104,9 @@ function renderToday(){
   if(!staffLoaded){$('dList').innerHTML='<p class="note">Loading staff…</p>';return}
   if(!list.length){$('dList').innerHTML=`<div class="empty"><b>No staff yet</b><p class="note">Add your team in the Staff tab, then mark attendance here each day.</p><button class="btn pri" data-go="staff-add">Add staff</button></div>`;return}
   const shown=list.filter(s=>!q||[s.name,s.code,s.role,s.department].join(' ').toLowerCase().includes(q));
-  $('dList').innerHTML=`<div class="list">${shown.map(s=>`<div class="emp"><div class="who withface">${X?.faceTile?.(s)||''}<div><b>${esc(s.name)}</b><span>${esc(s.code)}${s.role?' · '+esc(s.role):''}${X?' · '+esc(X.shiftOf(s.id,d).name):''}</span></div></div><div>${statusButtons(d,s)}</div></div>`).join('')||'<p class="note">No one matches that search.</p>'}</div>`;
+  const noPic=X?.auth.role!=='accountant'?list.filter(s=>s.hasFace&&!s.facePhoto&&X?.modesOf(s).face).length:0;
+  const picNote=noPic?`<p class="note">${noPic} registered ${noPic===1?'face has':'faces have'} no photo yet. The photo is added by itself at the next punch${X.canFace()?', or press Take photo to add it now':''}.</p>`:'';
+  $('dList').innerHTML=`${picNote}<div class="list">${shown.map(s=>`<div class="emp"><div class="who withface">${X?.faceTile?.(s)||''}<div><b>${esc(s.name)}</b><span>${esc(s.code)}${s.role?' · '+esc(s.role):''}${X?' · '+esc(X.shiftOf(s.id,d).name):''}</span></div></div><div>${statusButtons(d,s)}</div></div>`).join('')||'<p class="note">No one matches that search.</p>'}</div>`;
 }
 
 /* ---------- render: staff ---------- */
