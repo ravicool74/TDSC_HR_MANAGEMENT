@@ -158,14 +158,14 @@ const nearerToOther = (face, saved, others) => others.some((other) => bestDistan
 
 /**
  * Compares a punch with the saved face. `turned` is null when the head-turn check is off.
- * `lookalikes` holds the saved faces of people who look like this person: the punch must be nearer to its own.
+ * `others` holds everyone else's saved faces: the punch must be nearer to its own.
  */
-async function verify({ front, turned, side, saved, lookalikes = [], minPercent }) {
+async function verify({ front, turned, side, saved, others = [], minPercent }) {
   const face = await readFace(front);
   if (Math.abs(face.yaw) > MAX_FRONT_YAW) throw new FaceError('look_straight');
   const percent = matchPercent(bestDistance(face.descriptor, saved));
   if (percent < minPercent) return { ok: false, reason: 'face_mismatch', percent };
-  if (nearerToOther(face.descriptor, saved, lookalikes)) return { ok: false, reason: 'face_like_other', percent };
+  if (nearerToOther(face.descriptor, saved, others)) return { ok: false, reason: 'face_like_other', percent };
   if (!turned) return { ok: true, percent };
 
   // The front photo was just matched and shares the same light, so it may vouch for the turned one.

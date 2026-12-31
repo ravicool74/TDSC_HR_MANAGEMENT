@@ -12,16 +12,17 @@ const PHOTOS = ['a', 'a', 'a'];
 const HOUR = 3600e3;
 
 // Stands in for the camera check only: a "photo" is a letter, and equal letters are the same person.
-// The letter e looks like the letter a, but is someone else.
-const faceOf = (letter) => [letter === 'e' ? 97.3 : letter.charCodeAt(0)];
+// The letter e looks like the letter a, but is someone else. The letter m is too far from a to be refused at registration,
+// and n is a poor photo of m that also passes for a.
+const faceOf = (letter) => [{ e: 97.3, m: 97.6, n: 97.45 }[letter] ?? letter.charCodeAt(0)];
 const fakeFace = {
   ...realFace,
   readEnrolment: async (photos) => photos.map(faceOf),
   thumbnail: (photo) => Buffer.from(`small ${photo}`),
-  verify: async ({ front, saved, lookalikes, turned }) => {
+  verify: async ({ front, saved, others, turned }) => {
     const percent = realFace.bestDistance(faceOf(front), saved) <= 0.5 ? 95 : 20;
     if (percent < 80) return { ok: false, reason: 'face_mismatch', percent };
-    if (realFace.nearerToOther(faceOf(front), saved, lookalikes)) return { ok: false, reason: 'face_like_other', percent };
+    if (realFace.nearerToOther(faceOf(front), saved, others)) return { ok: false, reason: 'face_like_other', percent };
     if (turned && turned[0] !== 'turned') return { ok: false, reason: 'no_head_turn', percent };
     return { ok: true, percent };
   },
@@ -504,6 +505,13 @@ test('only an admin can register two people who look alike, and each punches wit
   assert.equal((await punch({ front: 'e' }, ravi)).punch.kind, 'in');
   assert.equal((await punch({ front: 'e' })).error, 'face_like_other');
   assert.equal((await punch({ front: 'a' })).punch.kind, 'in');
+});
+
+test('a punch is refused when it is nearer to someone whose saved face is under the limit', async (t) => {
+  const { admin, signIn, punch, other } = await setup(t);
+  assert.equal((await admin('POST', `/api/faces/${other}`, { consent: true, photos: ['m', 'm', 'm'] })).status, 200);
+  assert.equal((await punch({ front: 'n' })).error, 'face_like_other');
+  assert.equal((await punch({ front: 'n' }, await signIn('9000000002', '333333'))).punch.kind, 'in');
 });
 
 test('the registered face and each punch keep a photo that only the right people see', async (t) => {
