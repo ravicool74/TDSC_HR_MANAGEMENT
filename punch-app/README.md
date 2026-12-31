@@ -60,6 +60,19 @@ App ka link Chrome mein kholein aur **Install app** dabayein. Button na dikhe to
 
 App ka link **Safari** mein kholein aur **Install app** dabayein. Wahan likhe steps se app Home Screen par aa jati hai. Phir app ko Home Screen se kholkar ek baar login karein. **Let staff punch from one phone only** wali jaanch chalu ho toh login Home Screen wali app se hi karein, kyunki iPhone usse Safari se alag phone jaisa ginta hai. Payslip aur report **Save or share** se Files, WhatsApp ya Print mein jati hain.
 
+## Employee ka data aur documents
+
+1. Admin **Permissions** mein **Allow everyone** dabata hai, ya kisi ek ke saamne **May fill in own data** par tick karta hai.
+2. Employee apni details aur documents bhar kar **Send for checking** dabata hai. Bhejne ke baad woh kuch nahi badal sakta.
+3. Usi branch ka Branch manager **Employee data** mein **Verify** karta hai, ya wajah likh kar **Send back**. Branch manager na ho, ya form usi ka ho, toh admin verify karta hai.
+4. Admin **Approve and lock** karta hai. Tabhi details staff record mein aati hain, aur phir sirf admin badal sakta hai. **Open for changes** se admin form dobara khol sakta hai.
+
+Naam, mobile, salary, Staff ID aur joining date employee nahi badal sakta. Aadhaar ke sirf aakhri 4 ank likhe jate hain.
+
+## Office ki location Google Map se
+
+**Settings** ke **Punch-in location** mein **Open Google Map** dabayein, office par right-click karke dono number copy karein (phone par office ko daba kar rakhein) aur **Google Map link or location** mein paste karein. Address apne hisab se likhein, phir **Save location** dabayein.
+
 ## Staff delete karna
 
 **Staff** mein naam ke saamne **Delete** dabayein (sirf admin). Login, PIN aur chehra turant hat jate hain aur mobile number khaali ho jata hai. Purani attendance, salary, payment aur report wahi rehti hain. **Show deleted** se hataye gaye log dikhte hain, aur **Restore** se wapas aate hain. Unki baaki salary banani ho toh **Salary** mein **Include inactive** chunein. **Settings** ka **Delete all staff** hamesha ke liye hatata hai.

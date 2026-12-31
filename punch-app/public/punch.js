@@ -51,7 +51,8 @@ const MESSAGES = {
   own_consent_needed: 'Tick the box to agree first.',
   bad_face_link: 'This link has been used or is too old. Ask your office for a new one.',
   name_and_address_needed: 'Fill in the place name and address.',
-  bad_location: 'Check the latitude and longitude.',
+  bad_location: 'The location is not set yet. Choose it on Google Map, or press the green button while you are at the office.',
+  bad_map_link: 'That is not a Google Map link or location. Copy it again from Google Map.',
   bad_radius: 'The distance must be between 10 and 5000 metres.',
   bad_match_percent: 'The face match must be between 60 and 99.',
   bad_accuracy: 'The GPS error limit must be between 10 and 1000 metres.',
@@ -71,6 +72,7 @@ function explain(err) {
   const d = err.details || {};
   if (err.code === 'too_far') return `You are ${metres(d.distance)} from the office. Come within ${metres(d.radius)} to punch.`;
   if (err.code === 'location_vague') return `The GPS reading is not clear yet (it could be off by ${metres(d.accuracy)}). Move near a window or outside and try again.`;
+  if (err.code === 'map_link_no_point') return 'This link does not hold the exact point. In Google Map, press and hold on the office (right-click on a computer), then copy the two numbers and paste them here.';
   if (err.code === 'face_mismatch') return `The face matched ${percent(d.matchPercent)}, and ${d.minPercent}% is needed. Try again in good light.`;
   if (err.code === 'face_already_used') return `This face is already registered for ${d.name}.`;
   if (!MESSAGES[err.code]) console.error(err);
@@ -456,6 +458,26 @@ function officeForm(branch) {
     lng.value = coord(spot.lng);
     note.textContent = `Location found. It could be off by ${metres(spot.accuracy)}. Press Save location to keep it.`;
   });
+  const pasted = h('input', { placeholder: 'Paste the link or the two numbers', maxLength: 2000 });
+  const useMap = action(note, async () => {
+    note.textContent = 'Reading the location from Google Map.';
+    let spot;
+    try {
+      spot = await api('POST', '/api/map-link', { link: pasted.value });
+    } catch (err) {
+      address.value ||= err.details?.address || '';
+      throw err;
+    }
+    lat.value = coord(spot.lat);
+    lng.value = coord(spot.lng);
+    check.href = mapLink(spot);
+    check.hidden = false;
+    // An address that someone typed stays as it is.
+    if (!address.value.trim()) address.value = await api('POST', '/api/address', spot).then((r) => r.address, () => '');
+    note.textContent = `${spot.rough ? 'This link shows only the middle of the map, so the point may be off. ' : ''}Press See on map to check the point. Change the address if you like, then press Save location.`;
+  });
+  pasted.addEventListener('paste', () => setTimeout(useMap));
+  const check = h('a', { href: office ? mapLink(office) : '#', target: '_blank', rel: 'noopener noreferrer', hidden: !office }, 'See on map');
   const findAddress = action(note, async () => {
     address.value = (await api('POST', '/api/address', { lat: number(lat), lng: number(lng) })).address;
     note.textContent = 'Address © OpenStreetMap contributors. Correct it if needed.';
@@ -466,6 +488,8 @@ function officeForm(branch) {
     offices.set(id, data);
     drawn = settingsState();
     if (missing) missing.remove();
+    check.href = mapLink(data);
+    check.hidden = false;
     posterButton.hidden = false;
     note.textContent = 'Saved.';
   });
@@ -494,14 +518,23 @@ function officeForm(branch) {
     h('b', {}, branch || 'Staff with no branch'),
     missing,
     h('p', {}, h('button', { type: 'button', className: 'btn em', onclick: here }, 'I am at the office, use this location')),
+    h('div', { className: 'box' },
+      h('h3', {}, 'Or choose it on Google Map'),
+      h('ol', { className: 'steps' },
+        h('li', {}, 'Open Google Map and find the office.'),
+        h('li', {}, 'On a computer, right-click on the office and click the two numbers at the top. They are copied. On a phone, press and hold on the office and copy the numbers, or tap Share and copy the link.'),
+        h('li', {}, 'Paste it here.')),
+      h('div', { className: 'row' }, h('a', { className: 'btn dl', href: office ? mapLink(office) : 'https://www.google.com/maps', target: '_blank', rel: 'noopener noreferrer' }, 'Open Google Map')),
+      field('Google Map link or location', pasted),
+      h('p', {}, h('button', { type: 'button', className: 'btn', onclick: useMap }, 'Use this link'))),
     h('div', { className: 'setg' }, field('Place name', name), field('Allowed distance (metres)', radius), field('Latitude', lat), field('Longitude', lng)),
-    field('Address', address),
+    field('Address (write it the way you want it shown)', address),
     note,
     h('div', { className: 'row' },
       h('button', { type: 'button', className: 'btn pri', onclick: save }, 'Save location'),
       h('button', { type: 'button', className: 'btn', onclick: findAddress }, 'Find address from location'),
       posterButton,
-      office && h('a', { href: mapLink(office), target: '_blank', rel: 'noopener noreferrer' }, 'See on map')));
+      check));
 }
 
 function rulesForm() {

@@ -407,7 +407,7 @@ function drawProfile(){
   let body='';
   if(PR.tab==='docs'){
     body=`${assets?`<form id="prDocF" class="grid" autocomplete="off"><label>Document type<select id="prKind">${KINDS.map(k=>`<option>${esc(k)}</option>`).join('')}</select></label><label>Title<input id="prTitle" maxlength="80" placeholder="e.g. Aadhaar card"></label><label>Expires on (optional)<input type="date" id="prExp"></label><label>File (photo or PDF)<input type="file" id="prFile" accept="image/*,application/pdf" required></label><div style="align-self:end"><button class="btn pri" type="submit"${PR.busy?' disabled':''}>${PR.busy?'Uploading…':'Upload'}</button></div></form>`:'<p class="note">Uploading is not available.</p>'}
-      ${docs.length?`<div class="list">${docs.map(d=>{const exp=d.expires&&d.expires<today;return `<div class="emp"><div class="who"><b>${esc(d.title||d.kind)}</b><span>${esc(d.kind)} · added ${esc(nice(d.uploadedOn))}${d.expires?` · ${exp?'<span class="warn">expired '+esc(nice(d.expires))+'</span>':'expires '+esc(nice(d.expires))}`:''}</span></div><div class="row"><a class="btn" href="/_blob/${esc(d.assetId)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">Open</a><button class="btn danger" type="button" data-prdeldoc="${esc(d.id)}">Delete</button></div></div>`}).join('')}</div>`:'<p class="note">No documents yet.</p>'}`;
+      ${docs.length?`<div class="list">${docs.map(d=>{const exp=d.expires&&d.expires<today;return `<div class="emp"><div class="who"><b>${esc(d.title||d.kind)}</b><span>${esc(d.kind)} · added ${esc(nice(d.uploadedOn))}${d.expires?` · ${exp?'<span class="warn">expired '+esc(nice(d.expires))+'</span>':'expires '+esc(nice(d.expires))}`:''}</span></div><div class="row"><a class="btn" href="/_blob/${esc(d.assetId)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">Open</a>${d.locked&&AUTH.role!=='admin'?'<span class="tag">Approved</span>':`<button class="btn danger" type="button" data-prdeldoc="${esc(d.id)}">Delete</button>`}</div></div>`}).join('')}</div>`:'<p class="note">No documents yet.</p>'}`;
   }else{
     body=`<form id="prRevF" class="box" autocomplete="off" style="margin-top:0"><h3>New review</h3><div class="grid">
       <label>Review date<input type="date" id="prDate" value="${today}"></label><label>Period<input id="prPeriod" maxlength="40" placeholder="e.g. April to September"></label>
@@ -657,7 +657,7 @@ $('rpPdf').addEventListener('click',async()=>{const b=$('rpPdf');b.disabled=true
   b.disabled=false;b.textContent='Staff attendance reports (PDF)'});
 /* ================= Roles and sign-in ================= */
 const AUTH={role:null,sid:null,known:false};
-const ALLOWED={manager:['home','today','calendar','leave','checkin','punches','person','login','news','visits'],branch:['home','today','calendar','leave','checkin','punches','person','login','news','visits'],marker:['home','today','calendar','checkin','punches','person','login','news'],assistant:['home','today','calendar','checkin','punches','person','login','news'],accountant:['reports','salary','payments','expenses','login'],staff:['me','person','login']};
+const ALLOWED={manager:['home','today','calendar','leave','checkin','punches','person','login','news','visits','empdata'],branch:['home','today','calendar','leave','checkin','punches','person','login','news','visits','empdata'],marker:['home','today','calendar','checkin','punches','person','login','news','empdata'],assistant:['home','today','calendar','checkin','punches','person','login','news','empdata'],accountant:['reports','salary','payments','expenses','login','empdata'],staff:['me','person','login','empdata']};
 const digits=p=>String(p||'').replace(/\D/g,'').slice(-10);
 /* The server decides who is signed in and what they may see. This only picks the screens. */
 window.tdscHost.ready.then(me=>{AUTH.role=me.role;AUTH.sid=me.id==='@admin'?null:me.id;AUTH.name=me.name;AUTH.known=true;redraw()});
@@ -668,7 +668,7 @@ function applyRole(){
   document.body.classList.remove('role-admin','role-manager','role-branch','role-assistant','role-marker','role-accountant','role-staff','role-none');
   document.body.classList.add('role-'+(AUTH.role||'none'));
   if(roleCssFor!==AUTH.role){roleCssFor=AUTH.role;let st=$('roleCss');if(!st){st=document.createElement('style');st.id='roleCss';document.head.appendChild(st)}
-    const all=['home','today','calendar','staff','leave','salary','checkin','punches','shifts','payments','reports','settings','expenses','visits','news','users','me'];
+    const all=['home','today','calendar','staff','leave','salary','checkin','punches','shifts','payments','reports','settings','expenses','visits','news','users','empdata','me'];
     st.textContent=all.filter(v=>!can(v)||(v==='me'&&AUTH.role!=='staff')).map(v=>`#nav [data-view=${v}],#bnav [data-view=${v}],[data-goto=${v}]`).join(',')+(AUTH.role&&AUTH.role!=='admin'?'{display:none!important}':'{}')}
   let w=$('whoBar');if(!w){w=document.createElement('div');w.id='whoBar';w.className='who-bar';document.querySelector('header .wrap').appendChild(w)}
   w.innerHTML=AUTH.role?`<span>${esc(AUTH.name)}${AUTH.name==='Admin'?'':' · '+esc(X.ROLES[AUTH.role])}</span><button class="btn" type="button" id="lgOut">Sign out</button>`:'';

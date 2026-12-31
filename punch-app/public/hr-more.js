@@ -201,9 +201,9 @@ function drawUsers(){
   U.opts($('usRole'),'<option value="">Every permission</option>'+opt(Object.entries(X.ROLES).reverse()));
   const q=$('usSearch').value.trim().toLowerCase(),list=T.staffList(false).filter(s=>(!$('usRole').value||(s.access||'staff')===$('usRole').value)&&(!q||[s.name,s.code,s.role].join(' ').toLowerCase().includes(q)));
   if($('usList').contains(document.activeElement))return;
-  $('usList').innerHTML=list.length?`<div class="list">${list.map(s=>`<div class="emp"><div class="who"><b>${esc(s.name)}</b><span>${esc([s.code,s.role,s.branch].filter(Boolean).join(' · '))}</span></div><select data-usrole="${esc(s.id)}" aria-label="Permission for ${esc(s.name)}">${opt(Object.entries(X.ROLES).reverse(),s.access||'staff')}</select></div>`).join('')}</div>`:'<p class="note">No one matches.</p>';
+  $('usList').innerHTML=list.length?`<div class="list">${list.map(s=>`<div class="emp"><div class="who"><b>${esc(s.name)}</b><span>${esc([s.code,s.role,s.branch].filter(Boolean).join(' · '))}</span></div><select data-usrole="${esc(s.id)}" aria-label="Permission for ${esc(s.name)}">${opt(Object.entries(X.ROLES).reverse(),s.access||'staff')}</select><label class="chk"><input type="checkbox" data-usfill="${esc(s.id)}"${window.tdscProfiles.mayFill(s)?' checked':''}> May fill in own data</label></div>`).join('')}</div>`:'<p class="note">No one matches.</p>';
 }
-$('view-users').addEventListener('change',async e=>{const id=e.target.dataset.usrole;if(!id){drawUsers();return}
+$('view-users').addEventListener('change',async e=>{const id=e.target.dataset.usrole;if(e.target.dataset.usfill)return;if(!id){drawUsers();return}
   const s=T.staff.get(id);
   try{await saveStaff(s,{access:e.target.value});US.msg=`${s.name} is now: ${X.ROLES[e.target.value]}.${['branch','assistant'].includes(e.target.value)&&!s.branch?' Set their branch too, or they only see staff with no branch.':''}`}catch(er){US.msg=why(er)}
   e.target.blur();drawUsers();
@@ -284,6 +284,7 @@ function drawAlerts(){
   const ex=[...D.expenses.values()].filter(x=>x.status==='pending');if(ex.length)row(`${ex.length} expense claim${ex.length===1?'':'s'} waiting`,rs(sum(ex)),'<button class="btn" type="button" data-goto="expenses">Open</button>');
   const soon=new Date();soon.setDate(soon.getDate()+30);
   for(const d of X.docs.values())if(d.expires&&d.expires<=ymd(soon)&&T.staff.has(d.staffId))row(`${staffName(d.staffId)}: ${d.title||d.kind}`,`${d.expires<todayStr()?'expired':'expires'} ${nice(d.expires)}`,`<button class="btn" type="button" data-doc="${esc(d.staffId)}">Open</button>`);
+  const forms=window.tdscProfiles.waiting().length;if(forms)row(`${forms} employee form${forms===1?'':'s'} to check`,isAdmin()?'Verify or approve':'Verify','<button class="btn" type="button" data-goto="empdata">Open</button>');
   $('hAlerts').innerHTML=out.length?`<div class="hm-req"><h3>Needs attention (${out.length})</h3>${out.join('')}</div>`:'';
 }
 $('hAlerts').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const {id}=b.dataset;

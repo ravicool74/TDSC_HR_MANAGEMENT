@@ -265,7 +265,7 @@ textarea{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border
 .me-card img{width:96px;height:96px;object-fit:cover;border-radius:12px}
 body.role-staff #psEdit,body.role-staff .ps-back,body.role-staff [data-pstab=notes],body.role-staff #psAll,body.role-staff #psDay,body.role-staff .ps-acts [data-goto],body.role-staff #psExtra,body.role-staff #psPay,body.role-staff .fab{display:none!important}
 :is(body.role-manager,body.role-branch,body.role-assistant,body.role-marker) #psEdit,:is(body.role-manager,body.role-branch,body.role-assistant,body.role-marker) [data-pstab=sal],:is(body.role-manager,body.role-branch,body.role-assistant,body.role-marker) .fab,body.role-manager [data-lvtab=set],body.role-branch [data-lvtab=set],body.role-branch #lbCarry,body.role-manager #lbCarry,body.role-marker [data-pstab=notes],body.role-assistant [data-pstab=notes]{display:none!important}
-body.role-none header nav,body.role-none #bnav{display:none!important}
+body.role-staff #nav [data-view=empdata],body.role-none header nav,body.role-none #bnav{display:none!important}
 .bd-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;grid-column:1/-1;border-top:1px dashed var(--line);padding-top:10px}
 .bd-row>p{grid-column:1/-1;margin:0}
 .share{grid-column:1/-1;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:12px}
@@ -328,3 +328,6 @@ img.av{object-fit:cover}
 /* An accountant looks and does not touch. */
 body.role-accountant :is(#pUp,#pFin,#pyForm,[data-extra],[data-reopen],[data-pypay],[data-pydel]){display:none!important}
 body.role-accountant #pWd{pointer-events:none}
+.ed-kv{display:grid;grid-template-columns:minmax(120px,220px) 1fr;gap:8px 16px;margin:12px 0}.ed-kv dt{color:var(--mute);font-size:14px}.ed-kv dd{margin:0;overflow-wrap:anywhere;font-weight:600}.ed-kv del{color:var(--mute);font-weight:400;margin-inline-start:8px}
+.ed-steps{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;padding:0;list-style:none}.ed-steps li{padding:6px 12px;border:1.5px solid var(--line);border-radius:99px;font-size:14px;font-weight:600;color:var(--mute)}.ed-steps li.done{background:var(--em);border-color:var(--em);color:#04140d}.ed-steps li.now{border-color:var(--ink);color:var(--ink)}
+.ed-form h4{margin:18px 0 8px}

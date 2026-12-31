@@ -33,6 +33,7 @@
     <button data-view="expenses">Expenses</button>
     <button data-view="visits">Client visits</button>
     <button data-view="news">Announcements</button>
+    <button data-view="empdata">Employee data</button>
     <button data-view="users">Permissions</button>
     <button data-view="settings">Settings</button>
   </nav>
@@ -79,6 +80,7 @@
     <div id="meMsg" class="xmsg" role="status"></div>
     <div id="meNews"></div>
     <div id="meBody"></div>
+    <div id="meProf"></div>
     <form id="meLv" class="box" autocomplete="off">
       <h3>Ask for leave</h3>
       <div class="grid">
@@ -538,9 +540,21 @@
       <button class="btn pri" type="submit">Add</button>
     </form>
     <div class="bar"><h2>Employees and managers</h2><div class="row"><select id="usRole" aria-label="Show permission"></select><input type="search" id="usSearch" placeholder="Search staff" aria-label="Search staff"></div></div>
+    <div class="box"><h3>Employees fill in their own details and documents</h3>
+      <p class="note" style="margin-top:0">They send the form, the Branch manager verifies it, and you approve it. After that only an admin can change it. Tick people below, or allow everyone at once.</p>
+      <div class="row"><button class="btn em" type="button" data-fillall="1">Allow everyone</button><button class="btn" type="button" data-fillall="">Stop everyone</button><button class="btn" type="button" data-goto="empdata">Forms to check</button></div>
+      <p class="note" id="usFill" role="status"></p></div>
     <div id="usList"></div>
     <h3>What each permission allows</h3>
     <ul id="usHelp"></ul>
+  </section>
+
+  <!-- Employee data: fill in, verify, approve -->
+  <section id="view-empdata" hidden>
+    <div id="edMsg" class="xmsg" role="status"></div>
+    <p id="edBack" hidden><button class="btn" type="button" data-goto="me">‹ Back</button></p>
+    <div id="edQueue"></div>
+    <div id="edMine"></div>
   </section>
 
   <!-- Settings -->
@@ -677,6 +691,7 @@
 <script src="hr-salary.js"></script>
 <script src="hr-leave.js"></script>
 <script src="hr-extras.js"></script>
+<script src="hr-profile.js"></script>
 <script src="hr-more.js"></script>
 </body>
 </html>

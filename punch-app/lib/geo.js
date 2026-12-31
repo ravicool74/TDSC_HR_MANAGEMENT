@@ -45,4 +45,56 @@ async function lookupAddress({ lat, lng }) {
   return (await res.json()).display_name || '';
 }
 
-module.exports = { distanceMetres, isPoint, checkLocation, lookupAddress };
+const NUM = String.raw`(-?\d{1,3}(?:\.\d+)?)`;
+const PAIR = new RegExp(`^${NUM}\\s*,\\s*${NUM}$`);
+
+/** The exact point in a Google Maps address, the pin first and the middle of the map last. */
+function pointInUrl(url) {
+  const whole = decodeURIComponent(url.href);
+  const pins = [...whole.matchAll(new RegExp(`!3d${NUM}!4d${NUM}`, 'g'))];
+  const asked = ['q', 'query', 'destination', 'll'].map((k) => PAIR.exec((url.searchParams.get(k) || '').replace(/^loc:/, '').trim()));
+  const inPath = /\/(?:search|place|dir)\/+([^/@]+)/.exec(decodeURIComponent(url.pathname))?.[1].replace(/\+/g, ' ').trim();
+  const exact = pins.at(-1) || asked.find(Boolean) || PAIR.exec(inPath || '');
+  const found = exact || new RegExp(`/@${NUM},${NUM}`).exec(whole);
+  return found ? { lat: Number(found[1]), lng: Number(found[2]), ...(!exact && { rough: true }) } : null;
+}
+
+/** "25°11'50.6\"N 85°31'12.0\"E", the way Google Maps writes a dropped pin. */
+function pointInDegrees(text) {
+  const parts = [...text.matchAll(/(\d{1,3})°\s*(\d{1,2})['′]\s*(\d{1,2}(?:\.\d+)?)["″]\s*([NSEW])/g)];
+  if (parts.length !== 2 || !/[NS]/.test(parts[0][4]) || !/[EW]/.test(parts[1][4])) return null;
+  const [lat, lng] = parts.map(([, d, m, s, side]) => (Number(d) + m / 60 + s / 3600) * (/[SW]/.test(side) ? -1 : 1));
+  return { lat, lng };
+}
+
+const isGoogleMaps = ({ protocol, hostname, pathname }) =>
+  protocol === 'https:' &&
+  (hostname === 'maps.app.goo.gl' || (hostname === 'goo.gl' && pathname.startsWith('/maps')) || /^(www\.|maps\.)?google\.(com|co\.in)$/.test(hostname));
+
+/**
+ * Reads the point from what someone copied in Google Maps: two numbers, a pin or a link.
+ * Short links are followed, but only from one Google Maps address to another.
+ */
+async function readMapLink(text, get = fetch) {
+  const pair = PAIR.exec(text.replace(/^\(|\)$/g, '').trim());
+  const typed = pair ? { lat: Number(pair[1]), lng: Number(pair[2]) } : pointInDegrees(text);
+  if (typed) return typed;
+  const link = /https?:\/\/\S+/.exec(text)?.[0];
+  if (!link) return null;
+  let url = new URL(link.replace(/^http:/, 'https:'));
+  for (let hop = 0; hop < 5; hop++) {
+    if (!isGoogleMaps(url)) return null;
+    const point = pointInUrl(url);
+    if (point) return point;
+    if (!url.hostname.endsWith('goo.gl')) break;
+    const res = await get(url, { redirect: 'manual', signal: AbortSignal.timeout(8000) });
+    const next = res.headers.get('location');
+    if (!next) break;
+    url = new URL(next, url);
+    // Google may ask for cookie consent first. The map's address is inside that one.
+    if (url.hostname === 'consent.google.com' && url.searchParams.get('continue')) url = new URL(url.searchParams.get('continue'));
+  }
+  return { address: (url.searchParams.get('q') || '').slice(0, 400) };
+}
+
+module.exports = { distanceMetres, isPoint, checkLocation, lookupAddress, readMapLink };
