@@ -78,10 +78,11 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
   const ADMIN = ['admin'];
 
   const punchRules = () => ({ ...policy.DEFAULT_PUNCH_RULES, ...store.get('settings', 'punch') });
+  const otherFaces = (staffId) => db.prepare('SELECT * FROM faces WHERE staff_id <> ?').all(staffId)
+    .map((o) => ({ id: o.staff_id, faces: JSON.parse(o.data) }));
   /** Other people whose saved face passes the match limit for these faces, nearest first. */
   const likeness = (a, b) => Math.max(...a.map((f) => face.matchPercent(face.bestDistance(f, b))));
-  const lookalikes = (staffId, faces) => db.prepare('SELECT * FROM faces WHERE staff_id <> ?').all(staffId)
-    .map((o) => ({ id: o.staff_id, faces: JSON.parse(o.data) }))
+  const lookalikes = (staffId, faces) => otherFaces(staffId)
     .map((o) => ({ ...o, percent: likeness(faces, o.faces) }))
     .filter((o) => o.percent >= punchRules().matchPercent)
     .sort((a, b) => b.percent - a.percent);
@@ -504,7 +505,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     const saved = savedFace(staff.id);
     const { matchPercent } = punchRules();
     const match = modes.face
-      ? await face.verify({ front: body.front, turned, side: challenge.side, saved: JSON.parse(saved), lookalikes: lookalikes(staff.id, JSON.parse(saved)).map((o) => o.faces), minPercent: matchPercent })
+      ? await face.verify({ front: body.front, turned, side: challenge.side, saved: JSON.parse(saved), others: otherFaces(staff.id).map((o) => o.faces), minPercent: matchPercent })
       : { ok: true };
     if (!match.ok) {
       record(staff, office, next.kind, body, { ...match, distance: place.distance });
