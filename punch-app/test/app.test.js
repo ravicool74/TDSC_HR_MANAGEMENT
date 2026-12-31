@@ -66,7 +66,7 @@ async function setup(t) {
     return as('POST', '/api/punch/finish', { challengeId: s.challengeId, front: 'a', turned: ['turned'], ...HERE, ...over });
   };
   const markOf = async (date, who = id) => (await admin('GET', '/api/db/attendance')).docs.find((d) => d.id === date)?.data.marks[who];
-  return { base, admin, staff, client, signIn, addStaff, punch, time, id, other, markOf };
+  return { db, base, admin, staff, client, signIn, addStaff, punch, time, id, other, markOf };
 }
 
 test('a punch reaches the attendance register with place, distance and match', async (t) => {
@@ -505,6 +505,21 @@ test('only an admin can register two people who look alike, and each punches wit
   assert.equal((await punch({ front: 'e' }, ravi)).punch.kind, 'in');
   assert.equal((await punch({ front: 'e' })).error, 'face_like_other');
   assert.equal((await punch({ front: 'a' })).punch.kind, 'in');
+});
+
+test('a face registered before photos were kept gets its photo from the next punch, once', async (t) => {
+  const { db, admin, punch, time, id } = await setup(t);
+  const photo = async () => (await admin('GET', '/api/db/staff')).docs.find((d) => d.id === id).data.facePhoto;
+  db.exec("DELETE FROM docs WHERE col = 'facePhotos'");
+  assert.equal(await photo(), undefined);
+  assert.equal((await punch({ front: 'z' })).error, 'face_mismatch');
+  assert.equal(await photo(), undefined);
+  await punch();
+  const added = await photo();
+  assert.match(added, /^fp_/);
+  time.now += 9 * HOUR;
+  assert.equal((await punch()).kind, 'out');
+  assert.equal(await photo(), added);
 });
 
 test('a punch is refused when it is nearer to someone whose saved face is under the limit', async (t) => {

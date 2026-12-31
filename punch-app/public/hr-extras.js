@@ -43,7 +43,7 @@ X.ROLES={admin:'Admin',branch:'Branch manager',assistant:'Assistant manager',man
 X.proof=p=>[p.place,p.distance!=null&&p.distance+' m from the office point',p.match!=null&&'face '+p.match+'%'].filter(Boolean).join(', ');
 /* Small face photos for the attendance screens. The registered one opens the box to change it. */
 X.faceTile=s=>{const see=AUTH.role!=='accountant'&&(s.hasFace||X.canFace());if(!see||!X.modesOf(s).face)return '';
-  const what=s.facePhoto?`<img src="/_blob/${esc(s.facePhoto)}" alt="" loading="lazy">`:`<span>${s.hasFace?'No photo':'Add face'}</span>`;
+  const what=s.facePhoto?`<img src="/_blob/${esc(s.facePhoto)}" alt="" loading="lazy">`:`<span>${s.hasFace?(X.canFace()?'Take photo':'No photo'):'Add face'}</span>`;
   const tag=s.facePhoto||X.canFace()?'button':'span';
   return `<${tag} class="fpic"${tag==='button'?` type="button" data-facecard="${esc(s.id)}"`:''} title="Registered face" aria-label="${esc(s.name)}: registered face">${what}</${tag}>`};
 X.punchPics=(s,m)=>AUTH.role==='accountant'?'':[['In',m?.inAt,m?.in],['Out',m?.outAt,m?.out]].filter(([,p])=>p?.photo).map(([k,p,t])=>`<button class="fpic" type="button" data-facepic="${esc(p.photo)}" data-title="${esc(s.name)}, ${k} ${esc(t||'')}" aria-label="${k} photo of ${esc(s.name)}"><img src="/_blob/${esc(p.photo)}" alt="" loading="lazy"><i>${k}</i></button>`).join('');

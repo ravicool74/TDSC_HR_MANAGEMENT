@@ -520,7 +520,14 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     const punch = record(staff, office, next.kind, modes.gps ? body : {}, { ...place, ...match });
     const whole = (n, round) => (n == null ? null : round(n));
     const proof = { place: punch.place, lat: punch.lat, lng: punch.lng, distance: whole(place.distance, Math.round), match: whole(match.percent, Math.floor) };
-    if (modes.face) proof.photo = savePhoto(`${PUNCH_PHOTO}${next.date.replaceAll('-', '')}`, staff.id, body.front);
+    if (modes.face) {
+      proof.photo = savePhoto(`${PUNCH_PHOTO}${next.date.replaceAll('-', '')}`, staff.id, body.front);
+      // A face registered before the app kept photos gets one from a punch that matched it.
+      if (!facePhoto(staff.id)) {
+        store.set('facePhotos', staff.id, { photo: savePhoto('fp', staff.id, body.front) });
+        store.touch('staff');
+      }
+    }
     return { punch, ...attendance.applyPunch(store, staff.id, next, punch.at, proof) };
   });
   route('GET', /^\/api\/punches$/, DESK, ({ user, query }) => {
