@@ -145,6 +145,9 @@ function showSteps(){
   openSheet('Install on iPhone',el('ol',{className:'steps'},...steps.map(t=>el('li',{textContent:t}))));
 }
 if(isIOS&&!onHomeScreen)showInstall(true);
+// The Android app adds TdscApp to the page, so people already in an installed app are not offered another.
+document.getElementById('getApp').hidden=onHomeScreen||!!window.TdscApp;
+if(!onHomeScreen&&new URLSearchParams(location.search).get('install')==='iphone'){history.replaceState(null,'','/');showSteps()}
 
 async function whoAmI(){
   for(;;){

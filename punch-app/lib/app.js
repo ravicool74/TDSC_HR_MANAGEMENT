@@ -11,6 +11,7 @@ const defaultFace = require('./face');
 const geo = require('./geo');
 const { localStorage, StorageError } = require('./mongo');
 const policy = require('./policy');
+const { profileRoutes } = require('./profile');
 const { createStore, isMap, merge } = require('./store');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -18,6 +19,7 @@ const TYPES = {
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
+  '.apk': 'application/vnd.android.package-archive',
 };
 const MB = 1024 * 1024;
 const MAX_JSON = 3 * MB;
@@ -53,7 +55,7 @@ function fileType(data) {
   return null;
 }
 
-function createApp({ db, storage = localStorage, face = defaultFace, lookupAddress = geo.lookupAddress, now = Date.now }) {
+function createApp({ db, storage = localStorage, face = defaultFace, lookupAddress = geo.lookupAddress, readMapLink = geo.readMapLink, now = Date.now }) {
   const store = createStore(db);
   const auth = createAuth(db, store);
   const challenges = new Map();
@@ -200,6 +202,10 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
       if (!people.every(own)) throw new HttpError(403, 'not_allowed');
     }
   }
+  /** Documents that the admin approved are only the admin's to change. */
+  function checkLocked(user, col, ...versions) {
+    if (col === 'staffDocs' && user.role !== 'admin' && versions.some((d) => d?.locked)) throw new HttpError(403, 'approved_locked');
+  }
   /** Some people's leave needs the admin's yes. A manager's yes is then only the first step. */
   function checkApproval(user, col, current, next) {
     if (col !== 'leaveRequests' || user.role === 'admin' || next.status !== 'approved' || current?.status === 'approved') return;
@@ -255,6 +261,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
       else {
         check(col, id, body);
         checkBranch(user, col, body);
+        checkLocked(user, col, body);
         checkApproval(user, col, null, body);
         store.set(col, id, body);
       }
@@ -268,6 +275,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     else {
       const current = store.get(col, id);
       checkBranch(user, col, body, col === 'attendance' ? null : current);
+      checkLocked(user, col, body, current);
       let data = body;
       if (col === 'attendance' && isMap(body.marks)) {
         // A branch's screen only knows its own people, so everyone else's marks stay.
@@ -289,6 +297,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     const patch = col === 'attendance' && isMap(body.marks) ? { ...body, marks: keepPunch(current.marks, body.marks) } : body;
     const next = merge(current, patch);
     checkBranch(user, col, col === 'attendance' ? patch : next, col === 'attendance' ? null : current);
+    checkLocked(user, col, next, current);
     check(col, id, next);
     checkApproval(user, col, current, next);
     store.set(col, id, next);
@@ -299,6 +308,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     // Removing a whole day would take other branches' marks with it.
     if (!policy.canWrite(user, col) || (user.role !== 'admin' && col === 'attendance')) throw new HttpError(403, 'not_allowed');
     checkBranch(user, col, store.get(col, id));
+    checkLocked(user, col, store.get(col, id));
     const person = col === 'staff' && store.get(col, id);
     // Past attendance, salary and reports still need the person's details, so the record stays, marked as deleted.
     if (person && !person.officeUser && query.get('forever') !== '1') {
@@ -319,6 +329,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
   /** Photos are for whoever may see that person; documents are for the office. */
   function mayRead(user, blobId) {
     if (user.role === 'admin') return true;
+    if (policy.visible(user, 'profiles', store.list('profiles'), { branchOf }).some((p) => p.data.docs.some((d) => d.id === blobId))) return true;
     const inBranch = (staffId) => !policy.ownBranchOnly(user) || branchOf(staffId) === (user.data.branch || '');
     const photo = store.list('staff').find((s) => s.data.photo === blobId);
     if (photo) return user.role === 'staff' ? photo.id === user.id : inBranch(photo.id);
@@ -329,10 +340,13 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     await storage.loadFiles(id);
     const document = store.list('staffDocs').find((d) => d.data.assetId === id);
     const photo = store.list('staff').some((s) => s.data.photo === id);
-    if (user.role !== 'admin' && (photo || (document && !mayRead(user, id)))) throw new HttpError(403, 'not_allowed');
+    const profile = store.list('profiles').some((p) => p.data.docs.some((d) => d.id === id));
+    if (user.role !== 'admin' && (photo || profile || document?.data.locked || (document && !mayRead(user, id)))) throw new HttpError(403, 'not_allowed');
     db.prepare('DELETE FROM blobs WHERE id = ?').run(id);
     return {};
   });
+
+  profileRoutes({ route, store, db, storage, fileType, branchOf, now, HttpError, EVERYONE });
 
   // ---- punching: location first, then face ----
   const rowView = (p) => ({
@@ -561,6 +575,13 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     }
   });
 
+  route('POST', /^\/api\/map-link$/, ADMIN, async ({ body }) => {
+    const spot = await readMapLink(text(body.link, 2000)).catch(() => null);
+    if (!spot) throw new HttpError(422, 'bad_map_link');
+    if (!geo.isPoint(spot)) throw new HttpError(422, 'map_link_no_point', { address: spot.address });
+    return spot;
+  });
+
   // ---- backup ----
   route('GET', /^\/api\/backup$/, ADMIN, async () => {
     const files = (await storage.filesSize()) <= MAX_FILES_BYTES;
@@ -617,7 +638,7 @@ function createApp({ db, storage = localStorage, face = defaultFace, lookupAddre
     if (found.roles && !found.roles.includes(user.role)) throw new HttpError(403, 'not_allowed');
 
     const input = {};
-    if (url.pathname === '/api/files') {
+    if (req.method === 'POST' && ['/api/files', '/api/profile/files'].includes(url.pathname)) {
       // A plain form on another site cannot send this type, so it cannot upload as the signed-in person.
       if (req.headers['content-type'] !== 'application/octet-stream') throw new HttpError(415, 'bad_request');
       input.file = await readBytes(req, MAX_FILE);

@@ -8,8 +8,9 @@ const COLLECTIONS = [
   'staff', 'attendance', 'shifts', 'roster', 'settings', 'offices',
   'leaveRequests', 'leaveOpening', 'leaveHolidays', 'leaveTypes',
   'payExtras', 'payroll', 'payments', 'staffDocs', 'reviews', 'staffNotes',
-  'announcements', 'expenses', 'visits', 'devices', 'joinRequests',
+  'announcements', 'expenses', 'visits', 'devices', 'joinRequests', 'profiles',
 ];
+const PROFILE_STATUSES = new Set(['draft', 'submitted', 'verified', 'returned', 'approved']);
 const MANAGER_WRITES = new Set(['attendance', 'leaveRequests', 'staffDocs', 'reviews', 'staffNotes']);
 const MANAGER_HIDDEN = new Set(['payExtras', 'payroll', 'payments', 'expenses', 'devices', 'joinRequests']);
 const PAY_FIELDS = [
@@ -25,6 +26,7 @@ const ACCOUNTANT_HIDDEN = new Set(['staffDocs', 'reviews', 'staffNotes', 'device
 const OWNER = {
   leaveRequests: 'employeeId', leaveOpening: 'employeeId', payExtras: 'staffId', payroll: 'staffId', payments: 'staffId',
   staffDocs: 'staffId', reviews: 'staffId', staffNotes: 'staffId', expenses: 'staffId', visits: 'staffId', devices: 'staffId',
+  profiles: 'staffId',
 };
 // What a staff member may read. `true` is everyone's; otherwise the field that must hold their own ID.
 const STAFF_READS = {
@@ -54,6 +56,8 @@ const label = (v, max) => typeof v === 'string' && v.trim() !== '' && v.length <
 const ownBranchOnly = (user) => user.role === 'branch' || user.role === 'assistant';
 
 function canWrite(user, col) {
+  // Employee data moves only through its own steps: fill in, verify, approve.
+  if (col === 'profiles') return false;
   if (user.role === 'admin') return true;
   if (user.role === 'manager' || user.role === 'branch') return MANAGER_WRITES.has(col);
   return ATTENDANCE_ONLY.has(user.role) && col === 'attendance';
@@ -70,9 +74,18 @@ const forBranch = (branch, col, docs, branchOf) => {
   return OWNER[col] ? docs.filter((d) => branchOf(d.data[OWNER[col]]) === branch) : docs;
 };
 
+/** Everyone sees their own form. A branch manager sees the branch's forms, and what is in them only while checking. */
+function visibleProfiles(user, docs, branchOf) {
+  const own = docs.filter((d) => d.id === user.id);
+  if (user.role !== 'branch') return own;
+  const branch = forBranch(user.data.branch || '', 'profiles', docs.filter((d) => d.id !== user.id), branchOf);
+  return [...own, ...branch.map(({ id, data }) => ({ id, data: ['submitted', 'verified'].includes(data.status) ? data : { ...data, values: {}, docs: [] } }))];
+}
+
 /** The records of a collection that this person may see, cut down to what they may see of each. */
 function visible(user, col, docs, { branchOf = () => '', since = '' } = {}) {
   if (user.role === 'admin') return docs;
+  if (col === 'profiles') return visibleProfiles(user, docs, branchOf);
   if (user.role === 'accountant') return ACCOUNTANT_HIDDEN.has(col) ? [] : docs;
   if (user.role !== 'staff') {
     if (MANAGER_HIDDEN.has(col) || (ATTENDANCE_ONLY.has(user.role) && !MARKER_READS.has(col))) return [];
@@ -117,6 +130,7 @@ function problem(col, id, data) {
   if (col === 'announcements' && !(label(data.title, 120) && typeof data.text === 'string' && data.text.length <= 3000)) return 'invalid_record';
   if (col === 'expenses' && !(isDate(data.date) && between(data.amount, 1, 1e7) && EXPENSE_STATUSES.has(data.status) && label(data.kind, 60))) return 'invalid_record';
   if (col === 'visits' && !(isDate(data.date) && ['meeting', 'trip'].includes(data.kind) && label(data.title, 120))) return 'invalid_record';
+  if (col === 'profiles' && !(data.staffId === id && PROFILE_STATUSES.has(data.status) && isMap(data.values) && Array.isArray(data.docs))) return 'invalid_record';
   if (col === 'offices') {
     if (!label(data.name, 80) || !label(data.address, 400)) return 'name_and_address_needed';
     if (typeof data.branch !== 'string' || !isPoint(data)) return 'bad_location';

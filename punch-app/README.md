@@ -46,6 +46,12 @@ Atlas ke free cluster mein 0.5 GB jagah hai, apna backup nahi milta, aur 30 din 
 3. Employee ki sahmati lekar **Register face** se chehra register karein, ya **Send face link** se unhe link bhejein. Link ek hi baar chalta hai aur 24 ghante mein band ho jata hai. Admin ke alawa yeh kaam Attendance and leave manager, Branch manager aur Assistant manager bhi kar sakte hain.
 4. **Send login** se link aur PIN bhejein.
 
+## Download ke link
+
+- Dono phone ke liye ek page: `/download.html`
+- Android: `/TDSC_HRMS_APP.apk` (file seedhe download hoti hai; code `../android-app` mein hai)
+- iPhone: `/?install=iphone` (Home Screen par lagane ke steps khulte hain, kyunki iPhone par App Store ke bina file se install nahi hota)
+
 ## Android par install
 
 App ka link Chrome mein kholein aur **Install app** dabayein. Button na dikhe toh Chrome ke menu mein **Add to Home screen** chunein.
@@ -53,6 +59,19 @@ App ka link Chrome mein kholein aur **Install app** dabayein. Button na dikhe to
 ## iPhone par install
 
 App ka link **Safari** mein kholein aur **Install app** dabayein. Wahan likhe steps se app Home Screen par aa jati hai. Phir app ko Home Screen se kholkar ek baar login karein. **Let staff punch from one phone only** wali jaanch chalu ho toh login Home Screen wali app se hi karein, kyunki iPhone usse Safari se alag phone jaisa ginta hai. Payslip aur report **Save or share** se Files, WhatsApp ya Print mein jati hain.
+
+## Employee ka data aur documents
+
+1. Admin **Permissions** mein **Allow everyone** dabata hai, ya kisi ek ke saamne **May fill in own data** par tick karta hai.
+2. Employee apni details aur documents bhar kar **Send for checking** dabata hai. Bhejne ke baad woh kuch nahi badal sakta.
+3. Usi branch ka Branch manager **Employee data** mein **Verify** karta hai, ya wajah likh kar **Send back**. Branch manager na ho, ya form usi ka ho, toh admin verify karta hai.
+4. Admin **Approve and lock** karta hai. Tabhi details staff record mein aati hain, aur phir sirf admin badal sakta hai. **Open for changes** se admin form dobara khol sakta hai.
+
+Naam, mobile, salary, Staff ID aur joining date employee nahi badal sakta. Aadhaar ke sirf aakhri 4 ank likhe jate hain.
+
+## Office ki location Google Map se
+
+**Settings** ke **Punch-in location** mein **Open Google Map** dabayein, office par right-click karke dono number copy karein (phone par office ko daba kar rakhein) aur **Google Map link or location** mein paste karein. Address apne hisab se likhein, phir **Save location** dabayein.
 
 ## Staff delete karna
 

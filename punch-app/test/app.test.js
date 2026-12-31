@@ -61,7 +61,7 @@ async function setup(t) {
     return as('POST', '/api/punch/finish', { challengeId: s.challengeId, front: 'a', turned: ['turned'], ...HERE, ...over });
   };
   const markOf = async (date, who = id) => (await admin('GET', '/api/db/attendance')).docs.find((d) => d.id === date)?.data.marks[who];
-  return { admin, staff, client, signIn, addStaff, punch, time, id, other, markOf };
+  return { base, admin, staff, client, signIn, addStaff, punch, time, id, other, markOf };
 }
 
 test('a punch reaches the attendance register with place, distance and match', async (t) => {
@@ -269,6 +269,109 @@ test('deleted staff stay in past records, and can be restored', async (t) => {
 
   await admin('DELETE', `/api/db/staff/${id}?forever=1`);
   assert.equal(await person(), undefined);
+});
+
+test('the Android app downloads as an installable file', async (t) => {
+  const { base } = await setup(t);
+  const res = await fetch(`${base}/TDSC_HRMS_APP.apk`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/vnd.android.package-archive');
+  assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0, 2).toString(), 'PK');
+  assert.equal((await fetch(`${base}/download.html`)).status, 200);
+});
+
+test('employee data is filled in, verified by the branch manager, approved by the admin, then locked', async (t) => {
+  const { admin, id, staff, other, addStaff, signIn } = await setup(t);
+  const people = Object.fromEntries((await admin('GET', '/api/db/staff')).docs.map((d) => [d.id, d.data]));
+  await admin('PUT', `/api/db/staff/${id}`, { ...people[id], branch: 'North' });
+  await addStaff({ name: 'Boss', phone: '9000000003', pin: '444444', code: 'T3', access: 'branch', branch: 'North' });
+  await addStaff({ name: 'Far', phone: '9000000004', pin: '555555', code: 'T4', access: 'branch', branch: 'South' });
+  await addStaff({ name: 'Lead', phone: '9000000005', pin: '666666', code: 'T5', access: 'manager' });
+  const [boss, far, lead] = await Promise.all([signIn('9000000003', '444444'), signIn('9000000004', '555555'), signIn('9000000005', '666666')]);
+  const pdf = Buffer.from('%PDF-1.4 test');
+  const upload = (as) => as('POST', '/api/profile/files?kind=PAN+card&title=PAN', pdf, 'application/octet-stream');
+  const seen = async (as) => (await as('GET', '/api/db/profiles')).docs;
+  const values = { father: 'Ram', pan: 'abcde 1234 f', account: '123456789012', leaveDate: '2020-01-01', monthlySalary: 99999 };
+
+  // Only with permission: one person, or everyone.
+  assert.equal((await staff('PUT', '/api/profile', { values })).error, 'profile_not_allowed');
+  assert.equal((await staff('POST', '/api/profile/allow', { on: true })).status, 403);
+  await admin('POST', '/api/profile/allow', { on: true });
+  assert.equal((await staff('GET', '/api/profile')).allowed, true);
+  await admin('POST', '/api/profile/allow', { on: false });
+  await admin('POST', '/api/profile/allow', { staffId: id, on: true });
+  assert.equal((await boss('GET', '/api/profile')).allowed, false);
+
+  assert.equal((await staff('POST', '/api/profile/submit', { values: {} })).error, 'profile_empty');
+  assert.deepEqual(await staff('PUT', '/api/profile', { values: { pan: '12' } }), { status: 422, error: 'bad_field', field: 'pan' });
+  assert.equal((await upload(staff)).status, 200);
+  const [doc] = (await staff('GET', '/api/profile')).profile.docs;
+  assert.equal((await boss('GET', `/_blob/${doc.id}`)).status, 404, 'not before it is sent');
+  assert.equal((await staff('POST', '/api/profile/submit', { values })).status, 200);
+
+  // Sent: closed for the employee, and only the right people see and check it.
+  assert.equal((await staff('PUT', '/api/profile', { values })).error, 'profile_locked');
+  assert.equal((await upload(staff)).error, 'profile_locked');
+  assert.deepEqual((await seen(boss))[0].data.values, { father: 'Ram', pan: 'ABCDE1234F', account: '123456789012' });
+  assert.equal((await boss('GET', `/_blob/${doc.id}`)).status, 200);
+  for (const as of [far, lead]) {
+    assert.deepEqual(await seen(as), []);
+    assert.equal((await as('GET', `/_blob/${doc.id}`)).status, 404);
+    assert.equal((await as('POST', `/api/profile/${id}/verify`, {})).status, 403);
+    assert.equal((await as('DELETE', `/api/files/${doc.id}`)).status, 403);
+  }
+  assert.equal((await staff('POST', `/api/profile/${id}/verify`, {})).status, 403);
+  assert.equal((await admin('POST', `/api/profile/${id}/approve`, {})).error, 'profile_changed', 'not before it is verified');
+  assert.equal((await boss('PUT', `/api/db/profiles/${id}`, { staffId: id, status: 'approved', values: {}, docs: [] })).status, 403);
+
+  assert.equal((await boss('POST', `/api/profile/${id}/return`, { note: '' })).error, 'note_needed');
+  assert.equal((await boss('POST', `/api/profile/${id}/return`, { note: 'Add address' })).status, 200);
+  assert.equal((await staff('POST', '/api/profile/submit', { values: { ...values, address: 'Road 2' } })).status, 200);
+  assert.equal((await boss('POST', `/api/profile/${id}/verify`, {})).status, 200);
+  assert.equal((await boss('POST', `/api/profile/${id}/approve`, {})).status, 403);
+  assert.equal((await admin('POST', `/api/profile/${id}/approve`, {})).status, 200);
+
+  // Approved: in the staff record, and only the admin can change it.
+  const person = async () => (await admin('GET', '/api/db/staff')).docs.find((d) => d.id === id).data;
+  assert.deepEqual((await person()).info, { father: 'Ram', address: 'Road 2', pan: 'ABCDE1234F', account: '123456789012' });
+  assert.equal((await person()).monthlySalary, 20000);
+  const [saved] = (await admin('GET', '/api/db/staffDocs')).docs;
+  assert.equal(saved.data.locked, true);
+  assert.equal((await staff('PUT', '/api/profile', { values })).error, 'profile_locked');
+  assert.equal((await boss('POST', `/api/profile/${id}/return`, { note: 'x' })).error, 'profile_changed');
+  assert.deepEqual((await seen(boss))[0].data.values, {});
+  assert.equal((await boss('DELETE', `/api/db/staffDocs/${saved.id}`)).error, 'approved_locked');
+  assert.equal((await boss('PUT', `/api/db/staffDocs/${saved.id}`, { ...saved.data, locked: false })).error, 'approved_locked');
+  assert.equal((await boss('PATCH', `/api/db/staffDocs/${saved.id}`, { title: 'x' })).error, 'approved_locked');
+  assert.equal((await boss('DELETE', `/api/files/${doc.id}`)).status, 403);
+
+  // The admin can open it again. The approved file stays until the new version is approved.
+  await admin('POST', '/api/profile/allow', { on: false });
+  assert.equal((await admin('POST', `/api/profile/${id}/return`, { note: 'New PAN' })).status, 200);
+  assert.equal((await staff('DELETE', `/api/profile/files/${doc.id}`)).status, 200);
+  assert.equal((await admin('GET', `/_blob/${doc.id}`)).status, 200);
+  await staff('POST', '/api/profile/submit', { values });
+  assert.equal((await admin('POST', `/api/profile/${id}/verify`, {})).status, 200);
+  assert.equal((await admin('POST', `/api/profile/${id}/approve`, {})).status, 200);
+  assert.deepEqual((await admin('GET', '/api/db/staffDocs')).docs, []);
+  assert.equal((await admin('GET', `/_blob/${doc.id}`)).status, 404);
+  assert.ok(other);
+});
+
+test('a branch manager cannot check their own form', async (t) => {
+  const { admin, addStaff, signIn } = await setup(t);
+  const id = await addStaff({ name: 'Boss', phone: '9000000003', pin: '444444', code: 'T3', access: 'branch', branch: 'North' });
+  const boss = await signIn('9000000003', '444444');
+  await admin('POST', '/api/profile/allow', { on: true });
+  assert.equal((await boss('POST', '/api/profile/submit', { values: { father: 'Ram' } })).status, 200);
+  assert.equal((await boss('POST', `/api/profile/${id}/verify`, {})).error, 'own_profile');
+});
+
+test('an office location can come from Google Maps', async (t) => {
+  const { admin, staff } = await setup(t);
+  assert.deepEqual(await admin('POST', '/api/map-link', { link: '25.197300, 85.518600' }), { status: 200, lat: 25.1973, lng: 85.5186 });
+  assert.equal((await admin('POST', '/api/map-link', { link: 'https://example.com/@25.1,85.5' })).error, 'bad_map_link');
+  assert.equal((await staff('POST', '/api/map-link', { link: '25.1, 85.5' })).status, 403);
 });
 
 test('bad records are refused', async (t) => {
