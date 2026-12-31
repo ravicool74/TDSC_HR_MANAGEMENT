@@ -56,3 +56,8 @@ button.fpic{cursor:pointer}
 .fpics{display:flex;gap:8px;margin-top:8px}
 .withface{display:flex;gap:12px;align-items:center;min-width:0}
 .fbig{display:block;width:min(240px,70vw);border-radius:14px;margin:0 auto 14px}
+/* The name keeps its room, however long the punch details beside it are. */
+#dList .emp{grid-template-columns:minmax(260px,1fr) minmax(0,auto)}
+#dList .who{overflow-wrap:anywhere}
+.withface>div{min-width:0}
+@media(max-width:900px){#dList .emp{grid-template-columns:minmax(0,1fr)}}
